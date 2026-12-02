@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url>
+    <loc>https://yunishadhungana.com.np/</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>1.0</priority>
+    <image:image><image:loc>https://yunishadhungana.com.np/assets/images/hero.jpg</image:loc></image:image>
+    <image:image><image:loc>https://yunishadhungana.com.np/assets/images/portrait-01.jpg</image:loc></image:image>
+    <image:image><image:loc>https://yunishadhungana.com.np/assets/images/portrait-02.jpg</image:loc></image:image>
+    <image:image><image:loc>https://yunishadhungana.com.np/assets/images/gallery-01.jpg</image:loc></image:image>
+    <image:image><image:loc>https://yunishadhungana.com.np/assets/images/gallery-02.jpg</image:loc></image:image>
+    <image:image><image:loc>https://yunishadhungana.com.np/assets/images/gallery-03.jpg</image:loc></image:image>
+    <image:image><image:loc>https://yunishadhungana.com.np/assets/images/gallery-04.jpg</image:loc></image:image>
+  </url>
+</urlset>

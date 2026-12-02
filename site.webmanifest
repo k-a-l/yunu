@@ -1,0 +1,15 @@
+{
+  "name": "Yuneesha Dhungana",
+  "short_name": "Yuneesha",
+  "description": "A visual collection of portraits, moments, and memories of Yuneesha (Yunisha) Dhungana.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F7F3ED",
+  "theme_color": "#F7F3ED",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
