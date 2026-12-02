@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pre-deploy checks for the portfolio. No dependencies — plain Node.
+ * Pre-deploy checks for the portfolio in htdocs/. No dependencies — plain Node.
  *
  *  • every local file referenced by index.html, css/style.css and js/*.js exists
  *  • share-image URLs in the <meta> tags point at real files
@@ -12,9 +12,9 @@
  */
 import { readFile, readdir, access } from 'node:fs/promises';
 import { dirname, join, normalize, posix } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'htdocs');
 const errors = [];
 const warnings = [];
 let checked = 0;
@@ -63,7 +63,9 @@ for (const file of (await readdir(join(root, 'js'))).filter((f) => f.endsWith('.
 }
 
 /* 4 · configuration */
-const { CONFIG } = await import(pathToFileURL(join(root, 'js/config.js')).href);
+// load config.js as an ES module whatever Node's defaults are (data: URLs are always ESM)
+const configSource = await read('js/config.js');
+const { CONFIG } = await import(`data:text/javascript;base64,${Buffer.from(configSource).toString('base64')}`);
 const categories = new Set((CONFIG.categories || []).map((c) => c.id));
 
 for (const [key, img] of Object.entries(CONFIG.images || {})) {
