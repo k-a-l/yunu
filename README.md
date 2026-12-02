@@ -5,6 +5,8 @@
 
 A private digital exhibition for Yuneesha (Yunisha) Dhungana — content creator. Hand-built with plain HTML, CSS and vanilla JavaScript, with a single Three.js scene. No frameworks, no build step.
 
+[![CI/CD](https://github.com/k-a-l/yunu/actions/workflows/deploy.yml/badge.svg)](https://github.com/k-a-l/yunu/actions/workflows/deploy.yml)
+
 ![Share preview](assets/images/og-image.jpg)
 
 ---
@@ -28,6 +30,10 @@ Also: floating navigation with active-section indicator, hide-on-scroll, mobile 
 ## Project structure
 
 ```
+.github/workflows/      CI/CD — checks + FTPS deploy to InfinityFree (deploy.yml)
+tools/check-site.mjs    pre-deploy checks: missing files, broken links, config sanity
+.htaccess               Apache: caching, compression, security headers, private files
+.htmlvalidate.json      HTML validator rules used by CI
 index.html              page markup, SEO + Open Graph + JSON-LD
 site.webmanifest        app name, icons, theme colour
 robots.txt, sitemap.xml
@@ -102,27 +108,55 @@ drifting motes over a softly breathing ivory backdrop, lit by a procedural brand
   shares one `requestAnimationFrame` loop with the rest of the page, and disposes its GPU resources on exit.
 - No WebGL? A CSS-only pearl and orbit take its place.
 
-## Deploy
+## Deploy — CI/CD to InfinityFree
 
-Any static host works (GitHub Pages, Netlify, Cloudflare Pages, Vercel). For **GitHub Pages** with the
-custom domain:
+Every push to `main` runs [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml):
 
-1. Push this folder to `github.com/k-a-l/yunu` (see below).
-2. Repository → Settings → Pages → Source: *Deploy from a branch* → `main` / root.
-3. Custom domain: `yunishadhungana.com.np` (GitHub adds a `CNAME` file), then point the domain's DNS at
-   GitHub Pages and enable *Enforce HTTPS*.
+1. **Check site** — JavaScript syntax, HTML validation, a scan for missing files and broken
+   references, and a sanity check of `js/config.js`. Pull requests run this too.
+2. **Deploy to InfinityFree** — uploads only what changed, over **FTPS** (FTP with TLS), into
+   `htdocs/`. Repo-only files (README, workflow, tools, validator config) are never uploaded.
 
-The canonical URL, Open Graph tags, `robots.txt` and `sitemap.xml` already use
-`https://yunishadhungana.com.np/` — change them if the site lives elsewhere.
+### One-time setup
 
-```bash
-git init
-git add .
-git commit -m "Launch Yuneesha Dhungana portfolio"
-git branch -M main
-git remote add origin https://github.com/k-a-l/yunu.git
-git push -u origin main
-```
+1. **InfinityFree** → Accounts → your account → **Manage** → *FTP Details*: note the FTP username
+   (`if0_…`) and the password.
+2. **GitHub** → `k-a-l/yunu` → Settings → Secrets and variables → Actions → *New repository secret*:
+   - `FTP_USERNAME` — the `if0_…` username
+   - `FTP_PASSWORD` — the FTP / hosting-account password
+
+   Or from a terminal (each command asks for the value):
+
+   ```bash
+   gh secret set FTP_USERNAME --repo k-a-l/yunu
+   gh secret set FTP_PASSWORD --repo k-a-l/yunu
+   ```
+3. Push to `main`, or open **Actions → CI/CD → Run workflow**.
+
+Until both secrets exist the deploy job is skipped with a warning; the checks still run and pushes
+stay green.
+
+Optional repository **variables** (same page, *Variables* tab) — the defaults suit InfinityFree:
+
+| Variable | Default | Change it when |
+| --- | --- | --- |
+| `FTP_SERVER` | `ftpupload.net` | your network blocks it — InfinityFree's alternative is `ftp.epizy.com` (then set `FTP_SECURITY` to `loose`) |
+| `FTP_SERVER_DIR` | `/htdocs/` | the domain is an addon domain → `/yunishadhungana.com.np/htdocs/` |
+| `FTP_PROTOCOL` | `ftps` | TLS keeps failing → `ftp` (credentials then travel unencrypted) |
+| `FTP_SECURITY` | `strict` | the hostname isn't covered by the server's certificate → `loose` |
+| `SITE_URL` | `https://yunishadhungana.com.np/` | the site lives at another address |
+
+### Good to know
+
+- The deploy keeps a `.ftp-deploy-sync-state.json` file in `htdocs` to know what changed;
+  `.htaccess` blocks public access to it. Delete that file on the server to force a full re-upload.
+- InfinityFree's placeholder `index2.html` in `htdocs` can be deleted.
+- `.htaccess` adds caching, gzip and security headers and contains a commented-out HTTPS
+  redirect — enable it once SSL is active for the domain.
+- If the site ever shows InfinityFree's 500 error page, rename `.htaccess` to `.htaccess.bak`
+  in the File Manager.
+- Domain: add `yunishadhungana.com.np` to the hosting account and point the domain's nameservers
+  to the ones InfinityFree shows. Then update `SITE_URL` only if the address differs.
 
 ## Quality
 
