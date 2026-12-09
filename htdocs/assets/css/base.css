@@ -167,12 +167,27 @@ html[data-motion="off"] [data-reveal], html[data-motion="off"] .ph img { transit
 .yd-round .ico { width: 24px; height: 24px; }
 .yd-moods { position: relative; }
 .yd-moods__panel {
-  position: absolute; right: 0; bottom: 64px; width: min(86vw, 300px); padding: 10px; border-radius: 22px;
+  position: absolute; right: 0; bottom: 64px; z-index: 2; width: min(86vw, 320px); padding: 0 10px 10px; border-radius: 22px;
+  max-height: min(70vh, 600px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   background: var(--surface); color: var(--ink); box-shadow: 0 30px 60px -20px rgba(0,0,0,.4), inset 0 0 0 1px var(--line);
   transform-origin: bottom right; animation: yd-pop .35s cubic-bezier(.34,1.56,.64,1);
 }
 .yd-moods__panel[hidden] { display: none; }
-.yd-moods__title { margin: 4px 8px 8px; font-size: .78rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.yd-moods__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 -10px 4px; padding: 10px 10px 6px 18px; background: var(--surface); }
+.yd-moods__title { margin: 0; font-size: .78rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.yd-moods__close { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--soft); color: var(--ink); cursor: pointer; }
+.yd-moods__close .ico { width: 18px; height: 18px; }
+.yd-moods__list { display: grid; gap: 2px; }
+@media (max-width: 640px), (max-height: 560px) {
+  /* Phones and short screens: a bottom sheet that always fits and scrolls. */
+  .yd-moods__panel { position: fixed; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); width: auto;
+    max-height: 78vh; max-height: 78dvh; padding: 0 8px 8px; border-radius: 24px; transform-origin: bottom center; animation-name: yd-sheet; }
+  .yd-moods__head { margin: 0 -8px 6px; padding: 12px 10px 8px 16px; }
+  .yd-moods__list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .yd-moods__list .yd-mood { grid-template-columns: auto 1fr; align-items: start; border: 1px solid var(--line); }
+  .yd-moods__list .yd-mood__sw { grid-column: 2; margin: 2px 0 0 4px; }
+}
+@keyframes yd-sheet { from { opacity: 0; transform: translateY(24px); } }
 .yd-mood {
   display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; width: 100%; padding: 9px 10px;
   border: 0; border-radius: 14px; background: transparent; color: inherit; cursor: pointer; text-align: left; text-decoration: none;

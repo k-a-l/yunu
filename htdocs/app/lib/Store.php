@@ -100,19 +100,21 @@ final class Store
     /** Turn raw rows + settings into the shape templates expect. */
     public static function build(array $settings, array $photoRows, array $socialRows, bool $fromDb): array
     {
-        $photos = [];
+        $photos = [];   // the gallery
+        $byUid = [];    // every photo a picture spot may use (gallery + "spots only")
         foreach ($photoRows as $row) {
-            if ((int) ($row['visible'] ?? 1) !== 1) {
+            $visible = (int) ($row['visible'] ?? 1);
+            if ($visible !== 1 && $visible !== 2) {
                 continue;
             }
             $photo = Photos::present($row);
-            if ($photo !== null) {
+            if ($photo === null) {
+                continue;
+            }
+            $byUid[$photo['uid']] = $photo;
+            if ($visible === 1) {
                 $photos[] = $photo;
             }
-        }
-        $byUid = [];
-        foreach ($photos as $p) {
-            $byUid[$p['uid']] = $p;
         }
 
         $slotsCfg = (array) ($settings['slots'] ?? []);
@@ -177,6 +179,7 @@ final class Store
             'categories'  => $categories,
             'photos'      => $photos,
             'slots'       => $slots,
+            'pool'        => $byUid,
             'socials'     => $socials,
             'companion'   => Companion::publicConfig($companion),
         ];

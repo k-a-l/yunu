@@ -10,6 +10,12 @@ $activeRule = Theme::scheduled($design);
 $showing = $activeRule !== null ? (string) $activeRule['template'] : $default;
 $themeOptions = ['' => '— choose a theme —'] + array_map(static fn ($t) => $t['emoji'] . ' ' . $t['label'], Theme::TEMPLATES);
 $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
+// Photos for the theme being customised: its own picks (unsaved ones first), the shared fallback, the library.
+$draftPhotos = $_SESSION['design_draft'][$edit]['photos'] ?? null;
+$ownPhotos = is_array($draftPhotos) ? $draftPhotos : (array) ($design['photos'][$edit] ?? []);
+$library = array_values(array_filter(Photos::all(), static fn ($r) => Photos::visibility($r['visible']) > 0 && Photos::thumb($r) !== ''));
+$thumbOf = static fn (?array $p): string => $p ? (string) strtok((string) ($p['srcset'] ?? ''), ' ') : '';
+$maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((string) ini_get('post_max_size')));
 ?>
 <form method="post" class="design" data-design data-edit="<?= e($edit) ?>">
   <?= Auth::csrfField() ?>
@@ -31,9 +37,19 @@ $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'S
 <?php endforeach; ?>
       </div>
       <div class="grid2">
-        <?= F::toggle('moodSwitcher', 'Let visitors switch themes', !empty($design['moodSwitcher']), 'Shows a little palette button in the corner.') ?>
+        <?= F::toggle('moodSwitcher', 'Show the theme button', !empty($design['moodSwitcher']), 'A little palette button in the corner lets visitors try other themes. Turn it off to show only your theme.') ?>
         <?= F::select('motion', 'Animations', ['full' => 'Full & playful', 'calm' => 'Calm (fewer effects)', 'off' => 'Off'], $look['motion']) ?>
       </div>
+      <fieldset class="offer<?= empty($design['moodSwitcher']) ? ' is-off' : '' ?>" data-offer>
+        <legend>Themes in the button</legend>
+        <input type="hidden" name="offer_sent" value="1">
+        <div class="offer__list">
+<?php $offered = Theme::offered($design); foreach (Theme::catalogue() as $m): ?>
+          <label class="chk"><input type="checkbox" name="offer[]" value="<?= e($m['id']) ?>"<?= in_array($m['id'], $offered, true) ? ' checked' : '' ?>> <span><?= e($m['emoji'] . ' ' . $m['label']) ?></span></label>
+<?php endforeach; ?>
+        </div>
+        <p class="fld__help">Untick a theme to leave it out of the button (and out of <code>?mood=</code> links). You can still make it the default or use it in the schedule.</p>
+      </fieldset>
     </section>
 
     <section class="card">
@@ -76,6 +92,32 @@ $dayNames = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'S
 <?php endforeach; ?>
       </div>
       <p class="fld__help">The 3D jewel and custom cursor only exist in Ethereal; everything else works in every mood. Visitors who prefer reduced motion never see animations.</p>
+
+      <h3 id="theme-photos">Photos for <?= e(Theme::TEMPLATES[$edit]['label']) ?></h3>
+      <p class="muted">Give this theme its own pictures — they switch in by themselves whenever it shows, also when the schedule turns it on. Spots left on “Same as other themes” use the photos chosen on the Photos page. Each theme crops a photo to fit its own frame around the focus point you set on that photo.</p>
+      <input type="hidden" name="ph_sent" value="1">
+      <div class="spots" data-spots data-max-bytes="<?= (int) min($maxBytes, 64 * 1048576) ?>">
+<?php foreach (Theme::PHOTO_SPOTS as $spot => $label): $cur = (string) ($ownPhotos[$spot] ?? ''); $shared = $site['slots'][$spot] ?? null; $curRow = null; foreach ($library as $r) { if ($r['uid'] === $cur) { $curRow = $r; } } ?>
+        <div class="spot<?= $curRow ? ' is-own' : '' ?>">
+          <img class="spot__thumb" src="<?= e($curRow ? Photos::thumb($curRow) : $thumbOf($shared)) ?>" alt="" data-spot-thumb>
+          <div class="spot__body">
+            <div class="fld">
+              <label for="f-ph_<?= e($spot) ?>"><?= e($label) ?></label>
+              <select id="f-ph_<?= e($spot) ?>" name="ph_<?= e($spot) ?>" data-spot-select>
+                <option value="" data-thumb="<?= e($thumbOf($shared)) ?>">Same as other themes<?= $shared ? ' (' . e($shared['title']) . ')' : '' ?></option>
+<?php foreach ($library as $r): ?>
+                <option value="<?= e($r['uid']) ?>" data-thumb="<?= e(Photos::thumb($r)) ?>"<?= $r['uid'] === $cur ? ' selected' : '' ?>><?= e($r['title']) ?><?= Photos::visibility($r['visible']) === 2 ? ' — spots only' : '' ?></option>
+<?php endforeach; ?>
+              </select>
+            </div>
+            <button class="btn btn--soft btn--sm" type="button" data-spot-upload="<?= e($spot) ?>"><?= F::icon('upload') ?> Upload a photo</button>
+            <small class="spot__state" data-spot-state aria-live="polite"></small>
+          </div>
+        </div>
+<?php endforeach; ?>
+      </div>
+      <input type="file" accept="image/*" hidden data-spot-file>
+      <p class="fld__help">Photos uploaded here stay out of the gallery (“picture spots only”); you can change that on the Photos page. Press “Save &amp; publish” to make your picks live.</p>
     </section>
 
     <div class="savebar">

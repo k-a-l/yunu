@@ -25,6 +25,7 @@ if (isset($_GET['preview']) && Db::available()) {
 $preview = $previewTpl !== null;
 $tpl = Theme::resolve($site, $previewTpl);
 $look = Theme::look($site, $tpl, is_array($draft) ? $draft : null);
+$site['slots'] = Theme::slots($site, $tpl, is_array($draft) ? $draft : null);
 
 Http::securityHeaders('public');
 header('Content-Type: text/html; charset=utf-8');

@@ -64,6 +64,68 @@ if (qrs.length) {
 }
 
 /* ------------------------------------------------------------ uploads */
+async function decodeImage(file) {
+  if ('createImageBitmap' in window) {
+    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* fall back */ }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+
+/** Shrink big photos on the device so uploads are fast and fit the server limits. */
+async function preparePhoto(file, maxBytes) {
+  const MAX = 2400;
+  const simple = /^image\/(jpeg|png|webp)$/.test(file.type);
+  let bmp;
+  try { bmp = await decodeImage(file); } catch {
+    if (simple && file.size < 9e6) return file;
+    throw new Error('This browser can’t read that photo format — please save it as JPG and try again.');
+  }
+  const w = bmp.naturalWidth || bmp.width;
+  const h = bmp.naturalHeight || bmp.height;
+  const scale = Math.min(1, MAX / Math.max(w, h));
+  if (scale === 1 && simple && file.size < Math.min(6e6, maxBytes)) return file;
+  const attempts = [[1, 0.92], [1, 0.84], [0.8, 0.82], [0.62, 0.8], [0.5, 0.76]];
+  for (const [shrink, quality] of attempts) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale * shrink));
+    canvas.height = Math.max(1, Math.round(h * scale * shrink));
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
+    if (!blob) break;
+    if (blob.size <= maxBytes) return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, { type: 'image/jpeg' });
+  }
+  throw new Error('Could not make that photo small enough for the server.');
+}
+
+function sendPhoto(file, onProgress, extra = {}) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append('photo', file);
+    Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
+    const x = new XMLHttpRequest();
+    x.open('POST', '/super-admin/api.php?action=photo.upload');
+    x.setRequestHeader('X-CSRF-Token', csrf);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => {
+      let j = null;
+      try { j = JSON.parse(x.responseText); } catch { /* not json */ }
+      if (j?.ok) resolve(j); else reject(new Error(j?.error || `Upload failed (${x.status}).`));
+    };
+    x.onerror = () => reject(new Error('Network problem — check your connection.'));
+    x.send(fd);
+  });
+}
+
+const uploadLimit = (el) => Math.max(512 * 1024, Number(el?.dataset.maxBytes || 8e6) * 0.92);
+
 const drop = $('[data-upload]');
 if (drop) {
   const input = $('input[type="file"]', drop);
@@ -74,67 +136,6 @@ if (drop) {
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('is-over')));
   drop.addEventListener('drop', (e) => { e.preventDefault(); handle([...e.dataTransfer.files]); });
   input.addEventListener('change', () => { handle([...input.files]); input.value = ''; });
-
-  async function decode(file) {
-    if ('createImageBitmap' in window) {
-      try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* fall back */ }
-    }
-    const url = URL.createObjectURL(file);
-    try {
-      const img = new Image();
-      img.src = url;
-      await img.decode();
-      return img;
-    } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
-  }
-
-  const maxBytes = Math.max(512 * 1024, Number(drop.dataset.maxBytes || 8e6) * 0.92);
-
-  /** Shrink big photos on the device so uploads are fast and fit the server limits. */
-  async function prepare(file) {
-    const MAX = 2400;
-    const simple = /^image\/(jpeg|png|webp)$/.test(file.type);
-    let bmp;
-    try { bmp = await decode(file); } catch {
-      if (simple && file.size < 9e6) return file;
-      throw new Error('This browser can’t read that photo format — please save it as JPG and try again.');
-    }
-    const w = bmp.naturalWidth || bmp.width;
-    const h = bmp.naturalHeight || bmp.height;
-    const scale = Math.min(1, MAX / Math.max(w, h));
-    if (scale === 1 && simple && file.size < Math.min(6e6, maxBytes)) return file;
-    const attempts = [[1, 0.92], [1, 0.84], [0.8, 0.82], [0.62, 0.8], [0.5, 0.76]];
-    for (const [shrink, quality] of attempts) {
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(w * scale * shrink));
-      canvas.height = Math.max(1, Math.round(h * scale * shrink));
-      const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
-      if (!blob) break;
-      if (blob.size <= maxBytes) return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, { type: 'image/jpeg' });
-    }
-    throw new Error('Could not make that photo small enough for the server.');
-  }
-
-  function send(file, onProgress) {
-    return new Promise((resolve, reject) => {
-      const fd = new FormData();
-      fd.append('photo', file);
-      const x = new XMLHttpRequest();
-      x.open('POST', '/super-admin/api.php?action=photo.upload');
-      x.setRequestHeader('X-CSRF-Token', csrf);
-      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
-      x.onload = () => {
-        let j = null;
-        try { j = JSON.parse(x.responseText); } catch { /* not json */ }
-        if (j?.ok) resolve(j); else reject(new Error(j?.error || `Upload failed (${x.status}).`));
-      };
-      x.onerror = () => reject(new Error('Network problem — check your connection.'));
-      x.send(fd);
-    });
-  }
 
   async function handle(files) {
     const images = files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
@@ -148,9 +149,9 @@ if (drop) {
       list.prepend(li);
       const bar = $('progress', li), state = $('span', li);
       try {
-        const ready = await prepare(file);
+        const ready = await preparePhoto(file, uploadLimit(drop));
         state.textContent = 'Uploading…';
-        await send(ready, (p) => { bar.value = p * 0.9; });
+        await sendPhoto(ready, (p) => { bar.value = p * 0.9; });
         state.textContent = 'Processing…';
         bar.value = 1;
         state.textContent = 'Added ✓';
@@ -250,8 +251,16 @@ if (design) {
     if (map[t.name]) { post({ vars: { [map[t.name]]: t.value } }); pushDraft(false); }
     else if (t.name === 'radius') { post({ vars: { '--radius': `${t.value}px` } }); pushDraft(false); }
   });
+  const spotThumb = (sel) => {
+    const spot = sel.closest('.spot');
+    $('[data-spot-thumb]', spot).src = sel.selectedOptions[0]?.dataset.thumb || '';
+    spot.classList.toggle('is-own', sel.value !== '');
+  };
   design.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.matches('[data-spot-select]')) spotThumb(t);
+    if (t.name === 'moodSwitcher' && t.type === 'checkbox') { $('[data-offer]', design)?.classList.toggle('is-off', !t.checked); return; }
+    if (t.name === 'offer[]') return;
     if (t.name === 'paletteId') {
       const p = JSON.parse(t.dataset.palette || '{}');
       Object.entries(map).forEach(([field, cssVar]) => {
@@ -264,6 +273,39 @@ if (design) {
     else if (t.name === 'template') {
       $$('.mood', design).forEach((m) => m.classList.toggle('is-on', m.contains(t)));
     } else if (!map[t.name] && t.name !== 'radius' && t.name !== 'moodSwitcher') { pushDraft(true); }
+  });
+  // Upload a photo straight into one of this theme's picture spots ("picture spots only").
+  const spots = $('[data-spots]', design);
+  const spotFile = $('[data-spot-file]', design);
+  let spotTarget = null;
+  $$('[data-spot-upload]', design).forEach((btn) => btn.addEventListener('click', () => { spotTarget = btn.closest('.spot'); spotFile.click(); }));
+  spotFile?.addEventListener('change', async () => {
+    const file = spotFile.files[0];
+    spotFile.value = '';
+    if (!file || !spotTarget) return;
+    const spot = spotTarget, state = $('[data-spot-state]', spot), btn = $('[data-spot-upload]', spot);
+    state.className = 'spot__state';
+    state.textContent = 'Preparing…';
+    btn.disabled = true;
+    try {
+      const ready = await preparePhoto(file, uploadLimit(spots));
+      const j = await sendPhoto(ready, (p) => { state.textContent = `Uploading… ${Math.round(p * 100)}%`; }, { visible: '2' });
+      $$('[data-spot-select]', design).forEach((sel) => {
+        const o = document.createElement('option');
+        o.value = j.uid;
+        o.dataset.thumb = j.thumb || '';
+        o.textContent = `${j.title} — spots only`;
+        sel.append(o);
+      });
+      const sel = $('[data-spot-select]', spot);
+      sel.value = j.uid;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      state.className = 'spot__state is-ok';
+      state.textContent = 'Added. Press “Save & publish” to make it live.';
+    } catch (err) {
+      state.className = 'spot__state is-bad';
+      state.textContent = err.message;
+    } finally { btn.disabled = false; }
   });
   $$('[data-size]', design).forEach((b) => b.addEventListener('click', () => {
     $$('[data-size]', design).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));

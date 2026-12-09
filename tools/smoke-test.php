@@ -187,6 +187,39 @@ file_put_contents("$out/admin-design.html", $html);
 [, , $html] = $http('GET', '/super-admin/?p=design');
 $check(!str_contains($html, '— scheduled') && !str_contains($html, 'Always night'), 'removing rules clears the schedule');
 
+echo "Theme button and photos for each theme\n";
+$allMoods = array_merge(['blossom'], $moods);
+$heroSrc = static function (string $html, string $class): string {
+    return preg_match('#class="ph frame ' . preg_quote($class, '#') . '"[^>]*>.*?<img src="([^"]+)"#s', $html, $m) ? $m[1] : '';
+};
+[, , $html] = $http('GET', '/super-admin/?p=design&edit=festive');
+file_put_contents("$out/admin-design-festive.html", $html);
+$check(str_contains($html, 'name="offer[]"') && str_contains($html, 'name="ph_hero"') && str_contains($html, 'Photos for Festive'), 'design page lists the button’s themes and this theme’s photo spots');
+$designPost = static fn (array $extra): array => $extra + ['_csrf' => $csrfOf($html), 'action' => 'design.save', 'edit' => 'festive', 'template' => 'blossom', 'motion' => 'full', 'moodSwitcher' => '1', 'offer_sent' => '1', 'ph_sent' => '1'];
+[$s] = $http('POST', '/super-admin/', $designPost(['offer' => array_values(array_diff($allMoods, ['noir'])), 'ph_hero' => 'lake']));
+$check($s === 303, 'design saved with a theme left out of the button and a photo for Festive');
+[, , $festive] = $http('GET', '/?mood=festive');
+[, , $golden] = $http('GET', '/?mood=golden');
+$check(str_contains($heroSrc($festive, 'fs-hero__photo'), 'lake') && $heroSrc($golden, 'gh-hero__photo') !== '' && !str_contains($heroSrc($golden, 'gh-hero__photo'), 'lake'), 'Festive shows its own main photo; other themes keep the shared one');
+$check(str_contains($golden, '"id":"festive"') && !str_contains($golden, '"id":"noir"'), 'a theme left out is not in the visitor’s theme button');
+[, , $html2] = $http('GET', '/?mood=noir');
+$check(!str_contains($html2, 'data-template="noir"'), '?mood= ignores a theme left out of the button');
+[, , $photosPage] = $http('GET', '/super-admin/?p=photos');
+file_put_contents("$out/admin-photos.html", $photosPage);
+$lakeId = preg_match('#id="photo-(\d+)"(?:(?!id="photo-).)*?Where the Lake Meets the Sky#s', $photosPage, $m) ? (int) $m[1] : 0;
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($photosPage), 'action' => 'photo.save', 'id' => $lakeId, 'title' => 'Where the Lake Meets the Sky',
+    'alt' => 'Yuneesha looking out over a lake', 'meta' => 'Moment · Outdoors', 'tags' => ['moments'], 'focal_x' => '50', 'focal_y' => '55', 'visible' => '2']);
+[, , $festive] = $http('GET', '/?mood=festive');
+$check($lakeId > 0 && str_contains($heroSrc($festive, 'fs-hero__photo'), 'lake') && !str_contains($festive, 'Open photo: Where the Lake Meets the Sky'), 'a “picture spots only” photo fills a spot but stays out of the gallery');
+[$s] = $http('POST', '/super-admin/', $designPost(['moodSwitcher' => '0', 'offer' => $allMoods, 'ph_hero' => 'lake']));
+[, , $html2] = $http('GET', '/');
+$check(!str_contains($html2, 'data-yd-moods') && str_contains($html2, 'data-template="blossom"'), 'turning the theme button off hides it and ignores saved visitor picks');
+[$s] = $http('POST', '/super-admin/', $designPost(['offer' => $allMoods, 'ph_hero' => '']));
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($photosPage), 'action' => 'photo.save', 'id' => $lakeId, 'title' => 'Where the Lake Meets the Sky',
+    'alt' => 'Yuneesha looking out over a lake', 'meta' => 'Moment · Outdoors', 'tags' => ['moments'], 'focal_x' => '50', 'focal_y' => '55', 'visible' => '1']);
+[, , $festive] = $http('GET', '/?mood=festive');
+$check(!str_contains($heroSrc($festive, 'fs-hero__photo'), 'lake') && str_contains($festive, 'data-yd-moods') && str_contains($festive, 'Open photo: Where the Lake Meets the Sky'), 'clearing the pick and turning the button back on restores everything');
+
 echo "Sign-in and password reset\n";
 [, , $html] = $http('GET', '/super-admin/?p=account');
 $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'logout']);

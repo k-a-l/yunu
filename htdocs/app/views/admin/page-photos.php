@@ -5,7 +5,7 @@ $cats = (array) ($settings['categories'] ?? []);
 $slots = (array) ($settings['slots'] ?? []);
 $options = ['' => '— automatic —'];
 foreach ($rows as $r) {
-    $options[$r['uid']] = $r['title'] . ((int) $r['visible'] ? '' : ' (hidden)');
+    $options[$r['uid']] = $r['title'] . [0 => ' (hidden)', 1 => '', 2 => ' (picture spots only)'][Photos::visibility($r['visible'])];
 }
 $maxUpload = (string) ini_get('upload_max_filesize');
 $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((string) ini_get('post_max_size')));
@@ -33,7 +33,7 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
         <img src="<?= e($thumb) ?>" alt="" loading="lazy" style="object-position:<?= e($p['focus']) ?>">
         <span class="pcard__grip" aria-hidden="true"><?= F::icon('grip') ?></span>
         <span class="pcard__badges">
-          <?php if (!(int) $r['visible']): ?><i><?= F::icon('eye-off') ?> hidden</i><?php endif; ?>
+          <?php if (!(int) $r['visible']): ?><i><?= F::icon('eye-off') ?> hidden</i><?php elseif ((int) $r['visible'] === 2): ?><i><?= F::icon('image') ?> spots only</i><?php endif; ?>
           <?php if ((int) $r['featured']): ?><i><?= F::icon('star') ?> favourite</i><?php endif; ?>
           <?php if ((int) $r['watermarked']): ?><i><?= F::icon('shield') ?> watermark</i><?php endif; ?>
         </span>
@@ -59,7 +59,7 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
             <label><input type="checkbox" name="tags[]" value="<?= e($cat['id']) ?>"<?= in_array($cat['id'], $tags, true) ? ' checked' : '' ?>> <?= e($cat['label']) ?></label>
 <?php endforeach; ?>
           </fieldset>
-          <?= F::toggle('visible', 'Show on the site', (int) $r['visible'] === 1) ?>
+          <?= F::select('visible', 'Where it shows', [1 => 'Gallery and picture spots', 2 => 'Picture spots only (not in the gallery)', 0 => 'Hidden'], Photos::visibility($r['visible']), ['help' => 'Picture spots are the main, about and story photos — set per theme under Themes &amp; look.']) ?>
           <?= F::toggle('featured', 'Favourite', (int) $r['featured'] === 1) ?>
           <div class="row"><button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save</button></div>
         </form>
@@ -76,6 +76,7 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
 <div class="grid2">
   <section class="card">
     <h2>Which photo goes where</h2>
+    <p class="muted">These are shared by every theme. To give one theme its own pictures, open <a href="?p=design#theme-photos">Themes &amp; look</a>, pick the theme and use “Photos for …”.</p>
     <form method="post" class="stack">
       <?= Auth::csrfField() ?>
       <input type="hidden" name="action" value="slots.save">

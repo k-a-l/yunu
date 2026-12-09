@@ -63,7 +63,7 @@ final class Tpl
             'socials' => $site['socials'],
             'companion' => $c['enabled'] ? $c : ['enabled' => false],
             'protection' => array_diff_key($site['protection'], ['watermark' => 1]),
-            'moods' => !empty($site['design']['moodSwitcher']) && !$preview ? Theme::catalogue() : [],
+            'moods' => $preview ? [] : Theme::picker((array) ($site['design'] ?? []), $tpl),
             'notes' => !empty($site['notes']['enabled']) ? [
                 'endpoint' => '/api/note.php',
                 'thanks' => plain($site['content']['note']['thanks'] ?? 'Thank you!'),

@@ -214,6 +214,15 @@ final class Admin
         if (isset($in['motion']) && in_array($in['motion'], ['full', 'calm', 'off'], true)) {
             $look['motion'] = $in['motion'];
         }
+        if (isset($in['ph_sent'])) {
+            $look['photos'] = [];
+            foreach (array_keys(Theme::PHOTO_SPOTS) as $spot) {
+                $uid = (string) ($in['ph_' . $spot] ?? '');
+                if (preg_match('/^[A-Za-z0-9_-]{4,24}$/', $uid)) {
+                    $look['photos'][$spot] = $uid;
+                }
+            }
+        }
         return $look;
     }
 
@@ -225,14 +234,29 @@ final class Admin
             $design['template'] = $in['template'];
         }
         $design['moodSwitcher'] = !empty($in['moodSwitcher']);
+        if (isset($in['offer_sent'])) {
+            $offer = array_map('strval', (array) ($in['offer'] ?? []));
+            $design['hidden'] = array_values(array_diff(array_keys(Theme::TEMPLATES), $offer));
+        }
         if (in_array($in['motion'] ?? '', ['full', 'calm', 'off'], true)) {
             $design['motion'] = $in['motion'];
         }
         if (Theme::exists($tpl)) {
             $look = self::lookFromInput($in);
-            unset($look['motion']);
+            $photos = $look['photos'] ?? null;
+            unset($look['motion'], $look['photos']);
             $design['templates'] = (array) ($design['templates'] ?? []);
             $design['templates'][$tpl] = $look;
+            if (is_array($photos)) {
+                $uids = array_column(Photos::all(), 'uid');
+                $photos = array_filter($photos, static fn ($uid) => in_array($uid, $uids, true));
+                $design['photos'] = (array) ($design['photos'] ?? []);
+                if ($photos === []) {
+                    unset($design['photos'][$tpl]);
+                } else {
+                    $design['photos'][$tpl] = $photos;
+                }
+            }
             unset($_SESSION['design_draft'][$tpl]);
         }
         Store::set('design', $design);

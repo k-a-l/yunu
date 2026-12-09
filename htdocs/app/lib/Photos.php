@@ -53,7 +53,22 @@ final class Photos
     }
 
     /** Handle one uploaded file from $_FILES. Returns the new row. */
-    public static function upload(array $file): array
+    /** Where a photo shows: 1 = gallery and picture spots, 2 = picture spots only, 0 = nowhere. */
+    public static function visibility($value): int
+    {
+        $v = (int) $value;
+        return in_array($v, [0, 1, 2], true) ? $v : 0;
+    }
+
+    /** Path of the smallest JPEG, for dashboard thumbnails. */
+    public static function thumb(array $row): string
+    {
+        $jpg = (array) (json_decode((string) ($row['variants'] ?? ''), true)['jpg'] ?? []);
+        ksort($jpg, SORT_NUMERIC);
+        return $jpg === [] ? '' : '/' . (string) reset($jpg);
+    }
+
+    public static function upload(array $file, int $visible = 1): array
     {
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             throw new RuntimeException(match ((int) ($file['error'] ?? 0)) {
@@ -71,14 +86,14 @@ final class Photos
             throw new RuntimeException('The server could not store the upload (storage/tmp is not writable).');
         }
         try {
-            return self::ingest($tmp, (string) ($file['name'] ?? 'photo'));
+            return self::ingest($tmp, (string) ($file['name'] ?? 'photo'), 'upload', $visible);
         } finally {
             @unlink($tmp);
         }
     }
 
     /** Process a local file into the library. */
-    public static function ingest(string $path, string $originalName, string $source = 'upload'): array
+    public static function ingest(string $path, string $originalName, string $source = 'upload', int $visible = 1): array
     {
         $uid = random_id(12);
         $master = 'storage/originals/' . $uid . '.jpg';
@@ -106,7 +121,7 @@ final class Photos
             'master' => $master,
             'source' => $source,
             'watermarked' => $built['watermarked'],
-            'visible' => 1,
+            'visible' => $visible === 2 ? 2 : 1,
             'featured' => 0,
             'sort_order' => (int) Db::value('SELECT COALESCE(MIN(sort_order), 1) - 1 FROM {photos}'),
             'created_at' => time(),
@@ -165,7 +180,7 @@ final class Photos
             'tags' => json_encode($tags),
             'focal_x' => max(0, min(100, (int) ($in['focal_x'] ?? 50))),
             'focal_y' => max(0, min(100, (int) ($in['focal_y'] ?? 50))),
-            'visible' => !empty($in['visible']) ? 1 : 0,
+            'visible' => self::visibility($in['visible'] ?? 0),
             'featured' => !empty($in['featured']) ? 1 : 0,
             'updated_at' => time(),
         ], 'id = :id', ['id' => $id]);

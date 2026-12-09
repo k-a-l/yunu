@@ -144,8 +144,9 @@ final class Theme
         $default = (string) ($design['template'] ?? 'blossom');
         $default = self::exists($default) ? $default : 'blossom';
         $switcher = !empty($design['moodSwitcher']);
+        $offered = self::offered($design);
         $asked = (string) ($_GET['mood'] ?? '');
-        if ($switcher && $asked !== '' && self::exists($asked)) {
+        if ($switcher && $asked !== '' && in_array($asked, $offered, true)) {
             if (!headers_sent()) {
                 setcookie('yd_mood', $asked, ['expires' => time() + 86400 * 60, 'path' => '/', 'samesite' => 'Lax', 'secure' => Http::isHttps()]);
             }
@@ -156,7 +157,57 @@ final class Theme
             return (string) $rule['template'];
         }
         $cookie = (string) ($_COOKIE['yd_mood'] ?? '');
-        return $switcher && self::exists($cookie) ? $cookie : $default;
+        return $switcher && in_array($cookie, $offered, true) ? $cookie : $default;
+    }
+
+    /** Picture spots each theme may fill with its own photo (the gallery stays shared). */
+    public const PHOTO_SPOTS = [
+        'hero'         => 'Main photo (top of the page)',
+        'aboutMain'    => 'About photo',
+        'aboutSupport' => 'Small about photo',
+        'story'        => 'Story photo',
+    ];
+
+    /**
+     * The site's picture spots for one theme: its own photos where it has them, otherwise the
+     * shared ones from the Photos page. $draft holds the dashboard's unsaved picks (preview only).
+     */
+    public static function slots(array $site, string $template, ?array $draft = null): array
+    {
+        $slots = (array) ($site['slots'] ?? []);
+        $own = (array) ($site['design']['photos'][$template] ?? []);
+        if ($draft !== null && isset($draft['photos']) && is_array($draft['photos'])) {
+            $own = $draft['photos'];
+        }
+        $pool = (array) ($site['pool'] ?? []);
+        foreach (array_keys(self::PHOTO_SPOTS) as $spot) {
+            $uid = (string) ($own[$spot] ?? '');
+            if ($uid !== '' && isset($pool[$uid])) {
+                $slots[$spot] = $pool[$uid];
+            }
+        }
+        return $slots;
+    }
+
+    /** Themes visitors may pick with the theme button: all of them except those the admin turned off. */
+    public static function offered(array $design): array
+    {
+        $hidden = array_map('strval', (array) ($design['hidden'] ?? []));
+        return array_values(array_filter(array_keys(self::TEMPLATES), static fn (string $id): bool => !in_array($id, $hidden, true)));
+    }
+
+    /**
+     * What the visitor's theme button lists: the offered themes plus the one showing now (so there
+     * is always a way back). Empty when the button is off or there is nothing else to choose.
+     */
+    public static function picker(array $design, string $current): array
+    {
+        if (empty($design['moodSwitcher'])) {
+            return [];
+        }
+        $ids = self::offered($design);
+        $list = array_values(array_filter(self::catalogue(), static fn (array $m): bool => $m['id'] === $current || in_array($m['id'], $ids, true)));
+        return count($list) >= 2 ? $list : [];
     }
 
     /** The schedule rule that applies at $now (the first enabled match wins), or null. */

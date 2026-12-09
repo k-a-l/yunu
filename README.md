@@ -6,6 +6,8 @@ The personal site of **Yuneesha (Yunisha) Dhungana**, built in PHP and MySQL for
 
 - **9 moods.** Blossom (cute, the default), Ethereal (the original 3D edition), Diary, Noir, Editorial, Natural, Festive (marigolds and diyos for Tihar and Dashain), Golden Hour and Minimal. Each shows the same content in its own layout, and visitors can switch between them.
 - **Default theme and schedule.** Pick the theme everyone sees, or let themes switch by themselves on dates (every year if you like), at times of day or on weekdays: Festive for Tihar, Golden Hour in the evenings, and so on.
+- **Theme button.** Show or hide the visitors' palette button, and choose which themes it offers. On phones it opens as a scrollable sheet.
+- **Photos for each theme.** Any theme can have its own main, about and story photos (upload them right there), which switch in by themselves whenever that theme shows.
 - **Theme engine.** Palettes or your own six colours, corner roundness, photo frames (arch, circle, blob, heart and more), font pairings and effects, with a live preview.
 - **Photos.** Upload any size from a phone or laptop. Each upload is shrunk on the device, then the server fixes the rotation and removes location data. It also makes 480, 960 and 1600 px JPEG and WebP copies, a blurred placeholder and an optional watermark.
 - **Copy protection.** Right-click, drag, long-press and Ctrl+S are blocked. There's an invisible shield over each photo, photos are hidden when printing, and hotlinking from other sites is refused. These are all switchable. No website can block screenshots.
@@ -75,6 +77,8 @@ Until the database is connected, the public site still works with the built-in c
 Open **Themes & look**:
 
 - **Default theme.** The theme visitors see when no schedule rule applies. "Showing right now" tells you which theme is live at this moment.
+- **Theme button.** "Show the theme button" turns the visitors' palette button on or off. Under "Themes in the button", untick any theme you don't want visitors to pick; it also stops working in `?mood=` links, but you can still make it the default or schedule it.
+- **Photos for each theme.** Pick a theme under "Customise a theme" and scroll to "Photos for …". Each spot (main photo, about photo, small about photo, story photo) can use any of your photos, or "Same as other themes". "Upload a photo" adds a new one straight into that spot; photos uploaded there are "picture spots only", so they stay out of the gallery (change that on the Photos page under "Where it shows"). Each theme crops a photo to its own frame around the focus point you set on the Photos page. Press **Save & publish** to make the picks live.
 - **Customise a theme.** Each theme keeps its own palette, corner roundness, photo frame, fonts and effects. "Reset this theme" brings back its original look.
 - **Theme schedule.** Add a rule with a theme, optional dates (tick **Every year** for things like Tihar or a birthday), an optional time window (it can run past midnight, like 19:00 → 06:00) and optional weekdays. Rules are checked from the top and the first match wins; use the arrows to reorder them. Times follow Asia/Kathmandu.
 

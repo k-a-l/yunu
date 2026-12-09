@@ -437,17 +437,35 @@ function initNotes() {
 function initMoods() {
   const host = $('[data-yd-moods]');
   if (!host || !DATA.moods?.length) { host?.remove(); return; }
-  host.innerHTML = `<button class="yd-round" type="button" aria-expanded="false" aria-label="Change the mood">${icon('palette')}</button>
-    <div class="yd-moods__panel" hidden><p class="yd-moods__title">Pick a mood</p>${DATA.moods.map((m) => `
+  host.innerHTML = `<button class="yd-round" type="button" aria-expanded="false" aria-controls="yd-moods-panel" aria-label="Change the theme">${icon('palette')}</button>
+    <div class="yd-moods__panel" id="yd-moods-panel" role="dialog" aria-label="Pick a theme" hidden>
+      <div class="yd-moods__head"><p class="yd-moods__title">Pick a theme</p><button class="yd-moods__close" type="button" aria-label="Close">${icon('close')}</button></div>
+      <div class="yd-moods__list">${DATA.moods.map((m) => `
       <a class="yd-mood" href="?mood=${esc(m.id)}" ${m.id === DATA.template ? 'aria-current="true"' : ''}>
         <span class="yd-mood__emoji" aria-hidden="true">${esc(m.emoji)}</span>
         <span><span class="yd-mood__name">${esc(m.label)}</span><span class="yd-mood__desc">${esc(m.mood)}</span></span>
-        <span class="yd-mood__sw" aria-hidden="true">${m.swatch.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</span></a>`).join('')}</div>`;
-  const btn = $('button', host), panel = $('.yd-moods__panel', host);
-  const set = (open) => { panel.hidden = !open; btn.setAttribute('aria-expanded', String(open)); };
+        <span class="yd-mood__sw" aria-hidden="true">${m.swatch.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</span></a>`).join('')}</div></div>`;
+  const btn = $('.yd-round', host), panel = $('.yd-moods__panel', host);
+  // Keep the panel inside the screen: as a popover it may use the room above the button; on
+  // phones and short screens the CSS turns it into a bottom sheet. Either way it scrolls.
+  const fit = () => {
+    if (getComputedStyle(panel).position === 'fixed') { panel.style.maxHeight = ''; return; }
+    const room = btn.getBoundingClientRect().top - 12 - 12;
+    panel.style.maxHeight = `${Math.max(180, Math.min(600, room))}px`;
+  };
+  const set = (open) => {
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      fit();
+      $('[aria-current="true"]', panel)?.scrollIntoView({ block: 'nearest' });
+    }
+  };
   btn.addEventListener('click', () => set(panel.hidden));
+  $('.yd-moods__close', panel).addEventListener('click', () => { set(false); btn.focus(); });
+  addEventListener('resize', () => { if (!panel.hidden) fit(); });
   document.addEventListener('click', (e) => { if (!host.contains(e.target)) set(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') set(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { set(false); btn.focus(); } });
 }
 
 /* --------------------------------------------------------------- effects */

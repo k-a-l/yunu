@@ -28,10 +28,10 @@ try {
     switch ($action) {
         case 'photo.upload':
             if (function_exists('set_time_limit')) { @set_time_limit(60); }
-            $row = Photos::upload($_FILES['photo'] ?? []);
+            $row = Photos::upload($_FILES['photo'] ?? [], (int) ($in['visible'] ?? 1) === 2 ? 2 : 1);
             Store::rebuild();
             Auth::audit('photo.upload', (string) ($row['uid'] ?? ''));
-            Http::json(['ok' => true, 'id' => (int) $row['id'], 'title' => $row['title']]);
+            Http::json(['ok' => true, 'id' => (int) $row['id'], 'uid' => (string) $row['uid'], 'title' => $row['title'], 'thumb' => Photos::thumb($row)]);
 
         case 'photo.reorder':
             Photos::reorder(array_map('intval', (array) ($in['ids'] ?? [])));
