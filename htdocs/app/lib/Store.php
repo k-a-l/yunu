@@ -11,6 +11,9 @@ defined('YD') || exit;
 final class Store
 {
     private const CACHE = YD_STORAGE . '/cache/site.php';
+    /** After a failed connection, visitors skip MySQL for a minute instead of each waiting on it. */
+    private const DB_PAUSE = YD_STORAGE . '/cache/db-pause.php';
+    private const DB_PAUSE_SECONDS = 60;
     private static ?array $settings = null;
     private static ?array $defaults = null;
 
@@ -61,12 +64,19 @@ final class Store
         if (is_array($cached) && ($cached['_schema'] ?? 0) === YD_SCHEMA && ($cached['_app'] ?? '') === YD_VERSION) {
             return $cached;
         }
-        if (Db::available()) {
-            try {
-                Schema::ensure();
-                return self::rebuild();
-            } catch (Throwable $e) {
-                yd_log('error', 'snapshot rebuild failed: ' . $e->getMessage());
+        $pause = php_store_read(self::DB_PAUSE);
+        $paused = is_array($pause) && (int) ($pause['until'] ?? 0) > time();
+        if (!$paused && Db::configured()) {
+            if (Db::available()) {
+                try {
+                    Schema::ensure();
+                    return self::rebuild();
+                } catch (Throwable $e) {
+                    yd_log('error', 'snapshot rebuild failed: ' . $e->getMessage());
+                }
+            } else {
+                php_store_write(self::DB_PAUSE, ['until' => time() + self::DB_PAUSE_SECONDS]);
+                yd_log('warning', 'database unreachable, public pages use the built-in content: ' . Db::lastError());
             }
         }
         if (is_array($cached)) {
@@ -178,6 +188,7 @@ final class Store
 
     public static function forget(): void
     {
+        @unlink(self::DB_PAUSE);
         @unlink(self::CACHE);
         if (function_exists('opcache_invalidate')) {
             @opcache_invalidate(self::CACHE, true);

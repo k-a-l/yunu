@@ -2,8 +2,8 @@
 /**
  * Site configuration — safe to commit (no secrets here).
  *
- * The database password is written to app/config.local.php by the deploy workflow
- * (GitHub secret FTP_PASSWORD or DB_PASSWORD). That file is git-ignored.
+ * The deploy workflow writes app/config.local.php (git-ignored) with the database password
+ * (GitHub secret FTP_PASSWORD or DB_PASSWORD) and the MySQL hostname (variable DB_HOST).
  * InfinityFree uses one password for FTP, MySQL and the control panel.
  */
 defined('YD') || exit;
@@ -15,10 +15,10 @@ $config = [
 
     'db' => [
         'driver'  => 'mysql',                    // mysql (InfinityFree) or sqlite (local preview)
-        'host'    => 'sql109.infinityfree.com',
+        'host'    => '',                         // sqlNNN.infinityfree.com — from the DB_HOST variable
         'port'    => 3306,
-        'name'    => 'if0_36586694_yunudb',
-        'user'    => 'if0_36586694',
+        'name'    => 'if0_38007276_yunudb',
+        'user'    => 'if0_38007276',
         'pass'    => '',                         // set in config.local.php — never commit it
         'prefix'  => 'yd_',
         'path'    => '',                         // sqlite only; default storage/data/site.sqlite

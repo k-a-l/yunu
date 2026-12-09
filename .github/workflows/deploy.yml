@@ -1,23 +1,26 @@
 name: Deploy to InfinityFree
 
-# PHP + MySQL site in htdocs/, mirrored to /<domain>/htdocs/ on InfinityFree.
+# PHP + MySQL site in htdocs/, uploaded over FTPS to the InfinityFree web root.
 #
 # Setup — repo → Settings → Secrets and variables → Actions
-#   Secret   FTP_PASSWORD     InfinityFree account password (used for FTP *and* MySQL)
-#   Secrets (optional)
-#            DB_PASSWORD      only if the MySQL password differs from FTP_PASSWORD
-#            APP_KEY          32+ random characters to encrypt API keys (otherwise the
-#                             server generates its own key in storage/keys/)
-#   Variables (optional, defaults below)
-#            FTP_USERNAME     if0_36586694 — set it if this site uses another account
-#            FTP_SERVER_DIR   /yunishadhungana.com.np/htdocs/
-#            FTP_SERVER       ftpupload.net
-#            FTP_PROTOCOL     ftps  (ftp = unencrypted)
-#            FTP_SECURITY     strict (loose for ftp.epizy.com or an IP address)
-#            DB_HOST          sql109.infinityfree.com
-#            DB_NAME          if0_36586694_yunudb
-#            DB_USER          same as FTP_USERNAME
-#            SITE_URL         https://yunishadhungana.com.np
+#   Secret     FTP_PASSWORD     InfinityFree account password (used for FTP *and* MySQL)
+#   Variable   DB_HOST          MySQL hostname from InfinityFree → MySQL Databases
+#                               (sqlNNN.infinityfree.com). Until it is set, the site runs on
+#                               built-in content and /super-admin shows the setup steps.
+#   Optional secrets
+#              DB_PASSWORD      only if the MySQL password differs from FTP_PASSWORD
+#              APP_KEY          32+ random characters to encrypt API keys (otherwise the
+#                               server generates its own key in storage/keys/)
+#   Optional variables          [default]
+#              FTP_USERNAME     [if0_38007276] the InfinityFree account (also the MySQL user)
+#              FTP_SERVER_DIR   [found at login: /<domain>/htdocs/ when the account has a folder
+#                               for the domain, otherwise /htdocs/ (the account's main domain)]
+#              FTP_SERVER       [ftpupload.net]
+#              FTP_PROTOCOL     [ftps]   (ftp = unencrypted)
+#              FTP_SECURITY     [strict] (loose for ftp.epizy.com or an IP address)
+#              DB_NAME          [<FTP_USERNAME>_yunudb]
+#              DB_USER          [FTP_USERNAME]
+#              SITE_URL         [https://yunishadhungana.com.np]
 # Until FTP_PASSWORD exists the upload is skipped; all checks still run.
 
 on:
@@ -38,10 +41,10 @@ permissions:
 
 env:
   FTP_SERVER: ${{ vars.FTP_SERVER || 'ftpupload.net' }}
-  FTP_USERNAME: ${{ vars.FTP_USERNAME || 'if0_36586694' }}
-  FTP_SERVER_DIR: ${{ vars.FTP_SERVER_DIR || '/yunishadhungana.com.np/htdocs/' }}
+  FTP_USERNAME: ${{ vars.FTP_USERNAME || 'if0_38007276' }}
   FTP_PROTOCOL: ${{ vars.FTP_PROTOCOL || 'ftps' }}
   FTP_SECURITY: ${{ vars.FTP_SECURITY || 'strict' }}
+  SITE_URL: ${{ vars.SITE_URL || 'https://yunishadhungana.com.np' }}
 
 jobs:
   validate:
@@ -100,20 +103,78 @@ jobs:
     timeout-minutes: 25
     environment:
       name: production
-      url: ${{ vars.SITE_URL || 'https://yunishadhungana.com.np' }}
+      url: ${{ env.SITE_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # One quick login before the upload: a wrong username or password stops here with a clear
+      # message, and the web root is read from the account instead of guessed.
+      - name: Check the FTP login and find the web root
+        id: root
+        env:
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_SERVER_DIR: ${{ vars.FTP_SERVER_DIR }}
+        run: |
+          set -euo pipefail
+          domain="${SITE_URL#*://}"; domain="${domain%%/*}"; domain="${domain%%:*}"; domain="${domain#www.}"
+
+          # curl reads the login from a private temp file, so the password never shows in a process list.
+          cfg="$(mktemp)"
+          trap 'rm -f "$cfg"' EXIT
+          pass="${FTP_PASSWORD//\\/\\\\}"
+          pass="${pass//\"/\\\"}"
+          printf 'user = "%s:%s"\n' "$FTP_USERNAME" "$pass" > "$cfg"
+
+          opts=(--silent --show-error --list-only --connect-timeout 30 --max-time 120 --config "$cfg")
+          case "$FTP_PROTOCOL" in
+            ftp)         url="ftp://$FTP_SERVER/" ;;
+            ftps-legacy) url="ftps://$FTP_SERVER/" ;;
+            *)           url="ftp://$FTP_SERVER/"; opts+=(--ssl-reqd) ;;
+          esac
+          if [ "$FTP_SECURITY" = "loose" ]; then opts+=(--insecure); fi
+
+          listing=""
+          for attempt in 1 2 3; do
+            code=0
+            listing="$(curl "${opts[@]}" "$url")" || code=$?
+            case "$code" in
+              0) break ;;
+              67) echo "::error title=FTP login refused::$FTP_SERVER rejected user $FTP_USERNAME with the FTP_PASSWORD secret. Copy both from InfinityFree → your account → FTP Details (set the FTP_USERNAME variable if this site uses another account)."
+                  exit 1 ;;
+              60) echo "::error title=FTP certificate check failed::The TLS certificate of $FTP_SERVER did not verify. Set the FTP_SECURITY variable to loose only if you trust this server name."
+                  exit 1 ;;
+            esac
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error title=FTP unreachable::$FTP_SERVER did not answer after 3 tries (curl exit $code). InfinityFree's FTP is sometimes down for a few minutes, so re-run the workflow later."
+              exit 1
+            fi
+            echo "FTP attempt $attempt failed (curl exit $code); trying again in 20 seconds."
+            sleep 20
+          done
+
+          names="$(printf '%s\n' "$listing" | tr -d '\r' | sed -e 's#^\./##' -e 's#^/##' -e 's#/$##')"
+          if [ -n "${FTP_SERVER_DIR:-}" ]; then
+            dir="/${FTP_SERVER_DIR#/}"; dir="${dir%/}/"; why="FTP_SERVER_DIR variable"
+          elif grep -Fxq -- "$domain" <<< "$names"; then
+            dir="/$domain/htdocs/"; why="the account has a folder for $domain"
+          elif grep -Fxq -- "htdocs" <<< "$names"; then
+            dir="/htdocs/"; why="no $domain folder, so $domain is the account's main domain"
+          else
+            echo "::error title=No web folder found::Neither /$domain/htdocs nor /htdocs exists for $FTP_USERNAME. Check that $domain is added to this InfinityFree account, or set the FTP_SERVER_DIR variable."
+            exit 1
+          fi
+          echo "Signed in to $FTP_SERVER as $FTP_USERNAME. Uploading to $dir ($why)."
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
 
       # The database password goes straight from GitHub secrets into the upload — never into git.
       - name: Write server config
         env:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD || secrets.FTP_PASSWORD }}
-          DB_HOST: ${{ vars.DB_HOST || 'sql109.infinityfree.com' }}
-          DB_NAME: ${{ vars.DB_NAME || 'if0_36586694_yunudb' }}
-          DB_USER: ${{ vars.DB_USER || vars.FTP_USERNAME || 'if0_36586694' }}
+          DB_HOST: ${{ vars.DB_HOST }}
+          DB_NAME: ${{ vars.DB_NAME || format('{0}_yunudb', env.FTP_USERNAME) }}
+          DB_USER: ${{ vars.DB_USER || env.FTP_USERNAME }}
           APP_KEY: ${{ secrets.APP_KEY }}
-          SITE_URL: ${{ vars.SITE_URL || 'https://yunishadhungana.com.np' }}
         run: php tools/write-config.php
 
       # InfinityFree's FTP server sometimes drops the connection ("Timeout (control socket)").
@@ -131,7 +192,7 @@ jobs:
           security: ${{ env.FTP_SECURITY }}
           port: 21
           local-dir: ./htdocs/
-          server-dir: ${{ env.FTP_SERVER_DIR }}
+          server-dir: ${{ steps.root.outputs.dir }}
           timeout: 120000
           exclude: |
             **/.git*
@@ -163,7 +224,7 @@ jobs:
           security: ${{ env.FTP_SECURITY }}
           port: 21
           local-dir: ./htdocs/
-          server-dir: ${{ env.FTP_SERVER_DIR }}
+          server-dir: ${{ steps.root.outputs.dir }}
           timeout: 120000
           exclude: |
             **/.git*
@@ -193,7 +254,7 @@ jobs:
           security: ${{ env.FTP_SECURITY }}
           port: 21
           local-dir: ./htdocs/
-          server-dir: ${{ env.FTP_SERVER_DIR }}
+          server-dir: ${{ steps.root.outputs.dir }}
           timeout: 120000
           exclude: |
             **/.git*

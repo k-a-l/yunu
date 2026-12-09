@@ -20,7 +20,7 @@ The full brief is in [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md).
 ## Folders
 
 ```
-htdocs/                    → uploaded to /yunishadhungana.com.np/htdocs/
+htdocs/                    → uploaded to the account's web folder (/htdocs/ or /<domain>/htdocs/)
   index.php                public site (renders the active mood from a cache)
   super-admin/             the dashboard (+ api.php for uploads and the live preview)
   api/                     companion.php (Mochi with a key) · note.php (visitor notes)
@@ -34,13 +34,15 @@ tools/                     smoke test, config writer, dev router, seed builder
 
 ## One-time setup
 
-1. **Create the database.** In the InfinityFree control panel, go to **MySQL Databases** and create `yunudb`. Its full name becomes `if0_36586694_yunudb` on host `sql109.infinityfree.com`.
-2. **Add the secret.** In GitHub, open **Settings → Secrets and variables → Actions → New repository secret**:
-   `FTP_PASSWORD` = your InfinityFree account password. InfinityFree uses the same password for FTP and MySQL.
+1. **Create the database.** In the InfinityFree control panel (account `if0_38007276`), go to **MySQL Databases** and create `yunudb`. Its full name becomes `if0_38007276_yunudb`. The same page shows the **MySQL hostname**, like `sql123.infinityfree.com`.
+2. **Add the secret and the hostname.** In GitHub, open **Settings → Secrets and variables → Actions**:
+   - **Secrets** tab: `FTP_PASSWORD` = your InfinityFree account password. InfinityFree uses the same password for FTP and MySQL.
+   - **Variables** tab: `DB_HOST` = the MySQL hostname from step 1.
    ```bash
    gh secret set FTP_PASSWORD --repo k-a-l/yunu
+   gh variable set DB_HOST --repo k-a-l/yunu --body "sql123.infinityfree.com"   # your hostname
    ```
-3. **Deploy.** Push to `main`, or run **Actions → Deploy to InfinityFree → Run workflow**. The workflow checks everything, writes `app/config.local.php` from the secret on the fly (it is never committed), then uploads over FTPS.
+3. **Deploy.** Push to `main`, or run **Actions → Deploy to InfinityFree → Run workflow**. The workflow checks everything, then signs in to FTP once to find the web folder: `/htdocs/` when the domain is the account's main domain, or `/<domain>/htdocs/` when it was added later. A wrong username or password stops the run at that point with a clear message. Then it writes `app/config.local.php` from the secret and variables on the fly (the file is never committed) and uploads over FTPS.
 4. **Claim the dashboard.** Open `https://yunishadhungana.com.np/super-admin`. On the first visit it asks for the **database password** to prove you own the site, then lets you choose your username and password.
 5. In the dashboard, open **Account & 2FA** and turn on two-factor sign-in.
 
@@ -48,10 +50,10 @@ Optional settings (repository variables or secrets):
 
 | Name | Default | Use |
 | --- | --- | --- |
-| `FTP_USERNAME` | `if0_36586694` | the InfinityFree account (also the MySQL user) |
-| `FTP_SERVER_DIR` | `/yunishadhungana.com.np/htdocs/` | where the site lives on the server |
+| `FTP_USERNAME` | `if0_38007276` | the InfinityFree account (also the MySQL user) |
+| `FTP_SERVER_DIR` | found at sign-in | only to force a different folder on the server |
 | `FTP_PROTOCOL` | `ftps` | set `ftp` if TLS gives trouble |
-| `DB_NAME` / `DB_HOST` / `DB_USER` | `if0_36586694_yunudb` / `sql109.infinityfree.com` / FTP user | if yours differ |
+| `DB_NAME` / `DB_USER` | `<FTP_USERNAME>_yunudb` / FTP user | if yours differ |
 | `DB_PASSWORD` (secret) | = `FTP_PASSWORD` | only if MySQL uses another password |
 | `APP_KEY` (secret) | generated on the server | 32+ random characters used to encrypt API keys |
 | `SITE_URL` | `https://yunishadhungana.com.np` | canonical address |

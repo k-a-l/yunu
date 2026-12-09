@@ -33,11 +33,23 @@ $port = 18000 + random_int(0, 999);
 $base = "http://127.0.0.1:$port";
 @mkdir($out, 0755, true);
 
-$env = ['YD_DB_DRIVER' => 'sqlite', 'YD_DB_PATH' => $db, 'YD_SITE_URL' => $base, 'YD_DEBUG' => '0'];
-$cmd = sprintf('exec php -S 127.0.0.1:%d -t %s %s', $port, escapeshellarg($docroot), escapeshellarg(__DIR__ . '/dev-router.php'));
-$proc = proc_open($cmd, [['pipe', 'r'], ['file', sys_get_temp_dir() . '/yd-smoke-server.log', 'a'], ['file', sys_get_temp_dir() . '/yd-smoke-server.log', 'a']], $pipes, $docroot, $env + getenv());
-register_shutdown_function(static function () use ($proc, $db, $docroot) {
+$serve = static function (int $port, array $env) use ($docroot) {
+    $cmd = sprintf('exec php -S 127.0.0.1:%d -t %s %s', $port, escapeshellarg($docroot), escapeshellarg(__DIR__ . '/dev-router.php'));
+    $log = sys_get_temp_dir() . '/yd-smoke-server.log';
+    $proc = proc_open($cmd, [['pipe', 'r'], ['file', $log, 'a'], ['file', $log, 'a']], $pipes, $docroot, $env + getenv());
+    for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $port); $i++) {
+        usleep(100000);
+    }
+    return $proc;
+};
+// The site on a throwaway SQLite database, and the same files as a fresh InfinityFree
+// account sees them before the database exists (MySQL with no host or password).
+$proc = $serve($port, ['YD_DB_DRIVER' => 'sqlite', 'YD_DB_PATH' => $db, 'YD_SITE_URL' => $base, 'YD_DEBUG' => '0']);
+$noDbBase = 'http://127.0.0.1:' . ($port + 1000);
+$noDb = $serve($port + 1000, ['YD_DB_DRIVER' => 'mysql', 'YD_SITE_URL' => $noDbBase, 'YD_DEBUG' => '0']);
+register_shutdown_function(static function () use ($proc, $noDb, $db, $docroot) {
     proc_terminate($proc);
+    proc_terminate($noDb);
     foreach ([$db, $db . '-wal', $db . '-shm'] as $f) {
         @unlink($f);
     }
@@ -56,7 +68,7 @@ $check = static function (bool $ok, string $label) use (&$failures): void {
 };
 $jar = tempnam(sys_get_temp_dir(), 'ydjar');
 $http = static function (string $method, string $path, array $post = [], array $headers = []) use ($base, $jar): array {
-    $ch = curl_init($base . $path);
+    $ch = curl_init(str_starts_with($path, 'http') ? $path : $base . $path);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_TIMEOUT => 30,
         CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar, CURLOPT_HTTPHEADER => array_merge(['Origin: ' . $base], $headers),
@@ -72,12 +84,14 @@ $http = static function (string $method, string $path, array $post = [], array $
 };
 $clean = static fn (string $html): bool => !preg_match('/(Warning|Notice|Deprecated|Fatal error|Parse error)\s*:/', $html);
 
-for ($i = 0; $i < 50; $i++) {
-    if (@fsockopen('127.0.0.1', $port)) {
-        break;
-    }
-    usleep(100000);
-}
+echo "Before the database exists\n";
+[$s, , $html] = $http('GET', $noDbBase . '/');
+$check($s === 200 && str_contains($html, 'data-template="blossom"') && $clean($html), 'public site renders its built-in content');
+[$s, , $html] = $http('GET', $noDbBase . '/super-admin/');
+$check($s === 503 && str_contains($html, 'DB_HOST') && str_contains($html, 'not set yet') && $clean($html), '/super-admin lists the setup steps');
+file_put_contents("$out/admin-nodb.html", $html);
+$check(!is_file("$docroot/storage/cache/site.php"), 'nothing cached while the database is missing');
+proc_terminate($noDb);
 
 echo "Public site\n";
 [$s, , $html] = $http('GET', '/');

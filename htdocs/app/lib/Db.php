@@ -16,13 +16,27 @@ final class Db
         return (self::$cfg['driver'] ?? 'mysql') === 'sqlite' ? 'sqlite' : 'mysql';
     }
 
-    /** MySQL needs a password; SQLite needs nothing. */
-    public static function configured(): bool
+    /**
+     * What the connection still lacks: MySQL needs a host, a database name and a password;
+     * SQLite only needs its PHP extension. Empty when everything is set.
+     */
+    public static function missing(): array
     {
         if (self::driver() === 'sqlite') {
-            return extension_loaded('pdo_sqlite');
+            return extension_loaded('pdo_sqlite') ? [] : ['pdo_sqlite'];
         }
-        return (string) (self::$cfg['pass'] ?? '') !== '' && (string) (self::$cfg['name'] ?? '') !== '';
+        $missing = [];
+        foreach (['host' => 'host', 'name' => 'database name', 'pass' => 'password'] as $key => $label) {
+            if (trim((string) (self::$cfg[$key] ?? '')) === '') {
+                $missing[] = $label;
+            }
+        }
+        return $missing;
+    }
+
+    public static function configured(): bool
+    {
+        return self::missing() === [];
     }
 
     public static function lastError(): ?string
@@ -30,11 +44,11 @@ final class Db
         return self::$lastError;
     }
 
-    /** Try to connect without throwing. */
+    /** Try to connect without throwing. Never tries while settings are missing. */
     public static function available(): bool
     {
         if (!self::configured()) {
-            self::$lastError = 'Database password is not set yet (app/config.local.php).';
+            self::$lastError = 'Database settings missing: ' . implode(', ', self::missing()) . ' (app/config.local.php).';
             return false;
         }
         try {
