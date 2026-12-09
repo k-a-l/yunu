@@ -1,0 +1,5 @@
+# Private: nothing in here is ever served (the root .htaccess blocks it too).
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^ - [F]
+</IfModule>

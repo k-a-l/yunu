@@ -1,58 +1,44 @@
-# yunishadhungana.com.np — InfinityFree (Apache)
-# HTML, CSS and JS revalidate on every visit (cheap 304s) so deploys show up immediately;
-# photographs and icons are cached for a week, fonts for a year.
-# If the site ever shows InfinityFree's 500 page, rename this file to .htaccess.bak.
-DirectoryIndex index.html
+# Yuneesha Dhungana — InfinityFree-safe rules.
+# Since 2026 InfinityFree rejects many .htaccess directives (Header, Options, php_value, …),
+# so this file sticks to rewrite rules. Security and caching headers are sent from PHP.
 
-# ---- Private files -------------------------------------------------------------
+DirectoryIndex index.php index.html
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  # Block dotfiles such as the deploy action's .ftp-deploy-sync-state.json
-  # (.well-known stays reachable for SSL validation).
+  RewriteBase /
+
+  # Optional: force HTTPS once SSL is active (Cloudflare or InfinityFree certificate).
+  # RewriteCond %{HTTPS} !=on
+  # RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  # RewriteCond %{HTTP:CF-Visitor} !https
+  # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+  # Never serve dotfiles (deploy state, git files…) except /.well-known/.
   RewriteRule (^|/)\.(?!well-known/) - [F,L]
 
-  # Once SSL is active for the domain, remove the "#" from the next three lines:
-  # RewriteCond %{HTTPS} off
-  # RewriteCond %{HTTP:X-Forwarded-Proto} !https
-  # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
-</IfModule>
+  # Private folders: code, settings, keys, originals, cache, logs.
+  RewriteRule ^(app|storage)(/|$) - [F,L]
 
-# ---- File types ----------------------------------------------------------------
-AddType application/manifest+json .webmanifest
-AddType font/woff2 .woff2
-AddType image/svg+xml .svg
-AddDefaultCharset utf-8
+  # media/ has its own .htaccess (no scripts, no listings, hotlink protection) — a folder's
+  # own rewrite rules replace these, so they live there.
 
-# ---- Caching -------------------------------------------------------------------
-<IfModule mod_expires.c>
-  ExpiresActive On
-  ExpiresByType text/html "access plus 0 seconds"
-  ExpiresByType text/css "access plus 0 seconds"
-  ExpiresByType application/javascript "access plus 0 seconds"
-  ExpiresByType text/javascript "access plus 0 seconds"
-</IfModule>
+  # Docs and data files never belong on the public web.
+  RewriteRule (^|/)(README\.md|.*\.(sql|sqlite|log|bak|dist|example\.php|tmp|upload))$ - [F,L,NC]
 
-<IfModule mod_headers.c>
-  <FilesMatch "\.(html?|css|js|mjs|webmanifest|xml|txt)$">
-    Header set Cache-Control "no-cache, must-revalidate"
-    Header unset Expires
-  </FilesMatch>
-  <FilesMatch "\.(svg|webp|png|jpe?g|ico)$">
-    Header set Cache-Control "public, max-age=604800"
-  </FilesMatch>
-  <FilesMatch "\.woff2$">
-    Header set Cache-Control "public, max-age=31536000, immutable"
-  </FilesMatch>
+  # Generated files.
+  RewriteRule ^robots\.txt$ robots.php [L]
+  RewriteRule ^sitemap\.xml$ sitemap.php [L]
+  RewriteRule ^site\.webmanifest$ manifest.php [L]
+  RewriteRule ^\.well-known/security\.txt$ security.php [L]
+  RewriteRule ^security\.txt$ security.php [L]
 
-  Header always set X-Content-Type-Options "nosniff"
-  Header always set Referrer-Policy "strict-origin-when-cross-origin"
-  Header always set X-Frame-Options "SAMEORIGIN"
-  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
-</IfModule>
+  # Pretty URLs.
+  RewriteRule ^contact/?$ index.php [L,QSA]
+  RewriteRule ^super-admin$ super-admin/ [R=301,L]
 
-# ---- Compression ---------------------------------------------------------------
-<IfModule mod_deflate.c>
-  <IfModule mod_filter.c>
-    AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml text/javascript application/javascript application/json application/manifest+json application/xml image/svg+xml
-  </IfModule>
+  # Unknown paths get the friendly 404 page.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ 404.php [L]
 </IfModule>

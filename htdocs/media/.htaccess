@@ -1,0 +1,10 @@
+# Photos only: no scripts, no folder listings, no hotlinking (empty referrers are allowed).
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule \.(php\d?|phtml|phar|pl|py|cgi|sh|asp|aspx|jsp|shtml?)$ - [F,NC]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [F]
+  RewriteCond %{HTTP_REFERER} !^$
+  RewriteCond %{HTTP_HOST}@@%{HTTP_REFERER} !^([^@]+)@@https?://\1(:\d+)?/ [NC]
+  RewriteRule \.(jpe?g|png|webp|avif|gif)$ - [F,NC]
+</IfModule>

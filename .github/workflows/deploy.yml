@@ -1,24 +1,31 @@
 name: Deploy to InfinityFree
 
-# Same layout as k-a-l/kalyankatwal: the site lives in htdocs/ and is mirrored
-# to /<domain>/htdocs/ on InfinityFree.
+# PHP + MySQL site in htdocs/, mirrored to /<domain>/htdocs/ on InfinityFree.
 #
 # Setup — repo → Settings → Secrets and variables → Actions
-#   Secret   FTP_PASSWORD     InfinityFree → Accounts → (account) → FTP Details
+#   Secret   FTP_PASSWORD     InfinityFree account password (used for FTP *and* MySQL)
+#   Secrets (optional)
+#            DB_PASSWORD      only if the MySQL password differs from FTP_PASSWORD
+#            APP_KEY          32+ random characters to encrypt API keys (otherwise the
+#                             server generates its own key in storage/keys/)
 #   Variables (optional, defaults below)
 #            FTP_USERNAME     if0_36586694 — set it if this site uses another account
 #            FTP_SERVER_DIR   /yunishadhungana.com.np/htdocs/
 #            FTP_SERVER       ftpupload.net
 #            FTP_PROTOCOL     ftps  (ftp = unencrypted)
 #            FTP_SECURITY     strict (loose for ftp.epizy.com or an IP address)
+#            DB_HOST          sql109.infinityfree.com
+#            DB_NAME          if0_36586694_yunudb
+#            DB_USER          same as FTP_USERNAME
 #            SITE_URL         https://yunishadhungana.com.np
-# Until FTP_PASSWORD exists the upload is skipped; validation still runs.
+# Until FTP_PASSWORD exists the upload is skipped; all checks still run.
 
 on:
   push:
     branches: [main]
     paths:
       - "htdocs/**"
+      - "tools/**"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -38,7 +45,7 @@ env:
 
 jobs:
   validate:
-    name: Validate site
+    name: Check the site
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -47,15 +54,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Validate site
+      - name: PHP extensions for the tests
         run: |
-          test -f htdocs/index.html
-          for f in htdocs/js/*.js tools/*.mjs; do
+          php -v | head -1
+          if ! php -m | grep -qi '^pdo_sqlite$' || ! php -m | grep -qi '^curl$'; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq php-sqlite3 php-curl
+          fi
+
+      - name: PHP syntax
+        run: |
+          find htdocs tools -name '*.php' -print0 | while IFS= read -r -d '' f; do
+            php -l "$f" > /dev/null || { echo "::error file=$f::PHP syntax error in $f"; exit 1; }
+          done
+
+      - name: JavaScript syntax
+        run: |
+          find htdocs -name '*.js' -not -path '*/vendor/*' -print0 | while IFS= read -r -d '' f; do
             cp "$f" /tmp/check.mjs
             node --check /tmp/check.mjs || { echo "::error file=$f::Syntax error in $f"; exit 1; }
           done
-          npx --yes html-validate@9 htdocs/index.html
-          node tools/check-site.mjs
+
+      - name: Smoke test (every mood, generated files, private folders, dashboard)
+        run: php tools/smoke-test.php
+
+      - name: Validate rendered HTML
+        run: npx --yes html-validate@9 smoke-output/*.html
 
       - name: FTP password present?
         id: creds
@@ -74,7 +97,7 @@ jobs:
     needs: validate
     if: needs.validate.outputs.ftp-ready == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment:
       name: production
       url: ${{ vars.SITE_URL || 'https://yunishadhungana.com.np' }}
@@ -82,13 +105,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Stamp asset versions (cache busting)
-        run: |
-          sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" htdocs/index.html
-          grep -o -E '(style\.css|main\.js)\?v=[a-z0-9]+' htdocs/index.html
+      # The database password goes straight from GitHub secrets into the upload — never into git.
+      - name: Write server config
+        env:
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD || secrets.FTP_PASSWORD }}
+          DB_HOST: ${{ vars.DB_HOST || 'sql109.infinityfree.com' }}
+          DB_NAME: ${{ vars.DB_NAME || 'if0_36586694_yunudb' }}
+          DB_USER: ${{ vars.DB_USER || vars.FTP_USERNAME || 'if0_36586694' }}
+          APP_KEY: ${{ secrets.APP_KEY }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://yunishadhungana.com.np' }}
+        run: php tools/write-config.php
 
       # InfinityFree's FTP server sometimes drops the connection ("Timeout (control socket)").
       # The upload is a diff against the last good sync, so retrying is safe: up to 3 attempts.
+      # Server-owned folders (uploads, cache, keys, logs) are excluded: never overwritten or deleted.
       - name: Deploy over FTP
         id: ftp1
         continue-on-error: true
@@ -109,6 +139,12 @@ jobs:
             **/.DS_Store
             **/node_modules/**
             README.md
+            storage/cache/**
+            storage/keys/**
+            storage/tmp/**
+            storage/logs/**
+            storage/data/**
+            media/uploads/**
 
       - name: Wait before retrying FTP
         if: steps.ftp1.outcome == 'failure'
@@ -135,6 +171,12 @@ jobs:
             **/.DS_Store
             **/node_modules/**
             README.md
+            storage/cache/**
+            storage/keys/**
+            storage/tmp/**
+            storage/logs/**
+            storage/data/**
+            media/uploads/**
 
       - name: Wait before the last FTP attempt
         if: steps.ftp1.outcome == 'failure' && steps.ftp2.outcome == 'failure'
@@ -159,3 +201,9 @@ jobs:
             **/.DS_Store
             **/node_modules/**
             README.md
+            storage/cache/**
+            storage/keys/**
+            storage/tmp/**
+            storage/logs/**
+            storage/data/**
+            media/uploads/**

@@ -1,0 +1,59 @@
+<?php
+defined('YD') || exit;
+$all = Photos::all();
+$hidden = count(array_filter($all, static fn ($p) => (int) $p['visible'] === 0));
+$uploaded = count(array_filter($all, static fn ($p) => $p['source'] === 'upload'));
+$tplId = (string) ($site['design']['template'] ?? 'blossom');
+$tpl = Theme::TEMPLATES[$tplId] ?? Theme::TEMPLATES['blossom'];
+$mode = $site['companion']['mode'] ?? 'offline';
+$modeLabel = ['browser' => 'Free · no key', 'server' => 'Your API key', 'offline' => 'Built-in brain'][$mode] ?? $mode;
+$recent = Db::all('SELECT action, detail, created_at FROM {audit} ORDER BY id DESC LIMIT 8');
+$checks = [
+    ['done' => $uploaded > 0, 'text' => 'Upload a new photo', 'link' => 'photos'],
+    ['done' => (int) $user['totp_enabled'] === 1, 'text' => 'Turn on two-factor sign-in', 'link' => 'account'],
+    ['done' => !empty($settings['securitytxt']['contact']), 'text' => 'Add a security contact (email) for security.txt', 'link' => 'seo'],
+    ['done' => Http::isHttps(), 'text' => 'Serve the site over HTTPS (SSL in InfinityFree or Cloudflare)', 'link' => 'system'],
+];
+?>
+<section class="card card--hello">
+  <div>
+    <h2>Hi <?= e($user['username']) ?> 💕</h2>
+    <p>Every word, photo, colour and mood on the site can be changed from here. Changes go live the moment you save.</p>
+    <div class="row">
+      <a class="btn btn--primary" href="?p=photos"><?= F::icon('upload') ?> Add photos</a>
+      <a class="btn btn--soft" href="?p=design"><?= F::icon('palette') ?> Change the mood</a>
+      <a class="btn btn--soft" href="?p=content"><?= F::icon('text') ?> Edit words</a>
+    </div>
+  </div>
+  <div class="hello__mascot" aria-hidden="true" data-mascot="<?= e($site['companion']['avatar'] ?? 'mochi') ?>"></div>
+</section>
+
+<div class="tiles">
+  <a class="tile" href="?p=photos"><span class="tile__k">Photos</span><b><?= count($all) ?></b><small><?= $hidden ? $hidden . ' hidden' : 'all visible' ?></small></a>
+  <a class="tile" href="?p=design"><span class="tile__k">Mood</span><b><?= e($tpl['emoji'] . ' ' . $tpl['label']) ?></b><small><?= e($tpl['mood']) ?></small></a>
+  <a class="tile" href="?p=companion"><span class="tile__k"><?= e($site['companion']['name'] ?? 'Mochi') ?></span><b><?= !empty($site['companion']['enabled']) ? 'On' : 'Off' ?></b><small><?= e($modeLabel) ?></small></a>
+  <a class="tile" href="?p=notes"><span class="tile__k">Notes</span><b><?= $unread ?></b><small>unread</small></a>
+</div>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Make it yours</h2>
+    <ul class="checklist">
+<?php foreach ($checks as $c): ?>
+      <li class="<?= $c['done'] ? 'is-done' : '' ?>"><?= F::icon($c['done'] ? 'check' : 'sparkle') ?> <a href="?p=<?= e($c['link']) ?>"><?= e($c['text']) ?></a></li>
+<?php endforeach; ?>
+    </ul>
+  </section>
+  <section class="card">
+    <h2>Recent activity</h2>
+<?php if (!$recent): ?>
+    <p class="muted">Nothing yet.</p>
+<?php else: ?>
+    <ul class="activity">
+<?php foreach ($recent as $r): ?>
+      <li><b><?= e($r['action']) ?></b> <span><?= e($r['detail']) ?></span> <time><?= e(time_ago((int) $r['created_at'])) ?></time></li>
+<?php endforeach; ?>
+    </ul>
+<?php endif; ?>
+  </section>
+</div>

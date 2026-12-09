@@ -6,3 +6,21 @@ node_modules/
 .vscode/
 .idea/
 Claude outputs/
+
+# Secrets — written on the server by the deploy workflow, never committed
+htdocs/app/config.local.php
+
+# Server-owned runtime files (keep the folder guards)
+htdocs/storage/cache/*
+htdocs/storage/keys/*
+htdocs/storage/tmp/*
+htdocs/storage/logs/*
+htdocs/storage/data/*
+htdocs/media/uploads/*
+htdocs/storage/originals/*
+!htdocs/storage/*/index.html
+!htdocs/media/uploads/index.html
+!htdocs/storage/originals/seed/
+
+# Test output
+smoke-output/

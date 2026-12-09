@@ -1,127 +1,27 @@
-# Yuneesha Dhungana — Personal Portfolio
+# htdocs — the site
 
-**“ETHEREAL”** · *Elegance in every frame. A story in every moment.*
+This file is not uploaded. Setup, deploy and Cloudflare notes are in the [root README](../README.md).
 
-A private digital exhibition for Yuneesha (Yunisha) Dhungana — content creator. Hand-built with plain HTML, CSS and vanilla JavaScript, with a single Three.js scene. No frameworks, no build step.
+## How a page is made
 
-![Share preview](assets/images/og-image.jpg)
+1. `index.php` loads `storage/cache/site.php`, a PHP-array snapshot of all public content. Visitors never hit MySQL.
+2. `Theme::resolve()` picks the mood: an admin preview, then the visitor's choice (`?mood=` or a cookie, if allowed), then the default.
+3. `app/templates/<mood>/template.php` renders it, together with `assets/css/base.css` and `assets/themes/<mood>/style.css`.
+4. `assets/js/site.js` adds the gallery, lightbox, QR codes, protection, notes, mood picker and effects. `buddy.js` is Mochi.
 
----
+Every dashboard save rebuilds the snapshot. If MySQL is down, the last snapshot keeps the site online. With no snapshot at all, the defaults in `app/seed/defaults.php` render.
 
-## What's inside
+## Rules for InfinityFree
 
-| Section | Highlights |
-| --- | --- |
-| **Cinematic intro** | YD monogram draws itself, the name rises letter by letter, a glass pearl floats behind it. Real load progress, **Skip intro** button (or Esc), never longer than ~4.6 s, near-instant with reduced motion. |
-| **Hero** | Magazine-cover layout, arched portrait with a hairline double frame, rotating “Elegance in every frame” seal, 3D pearl peeking from behind the photograph. |
-| **Ribbon** | Editorial phrases in a scroll-reactive marquee. |
-| **About** | “Beyond the frame.” Arched portrait + monochrome inset, fact file (name, also written as Yunisha, craft, experience, spirit). |
-| **The Craft** | Career section: content creator, social media management for organizations, self-driven. Hover rows to reveal a floating arched photograph. |
-| **Gallery** | “Moments of her.” Balanced editorial masonry, captions, filters (Portraits · Moments · Memories · Favorites), View Transitions, blur-up placeholders, full-screen lightbox with keyboard, swipe, thumbnails and focus trap. |
-| **Visual story** | Sticky scroll: an arched window opens into a full-bleed photograph — “Not every beautiful thing needs an explanation.” |
-| **Social** | Facebook, Instagram, TikTok cards with real QR codes, copy-link, PNG download, plus a combined “Scan to connect” sheet (downloadable) and Web Share. |
-| **Footer** | The 3D scene returns in night mode: “Thank you for being here.” |
+- Use rewrite rules only in `.htaccess`. `Header`, `Options` and `php_value` break sites there, so headers are sent from PHP.
+- Everything stays inside `htdocs/` (open_basedir). `app/` and `storage/` are refused by rewrite rules. Their PHP files also exit when opened directly, and cached data is stored as PHP that prints nothing.
+- No URL contains the word "chat" (InfinityFree filters it), which is why the bot endpoint is `api/companion.php`.
+- `mail()` is disabled, so visitor notes go to the dashboard inbox.
 
-Also: floating navigation with active-section indicator, hide-on-scroll, mobile full-screen menu, custom cursor (desktop only), back-to-top progress ring, film grain, toast messages, `prefers-reduced-motion` support, CSS fallback when WebGL is unavailable.
+## Adding a mood
 
-## Project structure
+Create `app/templates/<id>/template.php` and `assets/themes/<id>/style.css`, then register it in `Theme::TEMPLATES` (`app/lib/Theme.php`). Use these:
 
-Everything in this folder is uploaded to InfinityFree as-is (except this README).
-
-```
-index.html              page markup, SEO + Open Graph + JSON-LD
-.htaccess               Apache: caching, compression, security headers, private dotfiles
-site.webmanifest        app name, icons, theme colour
-robots.txt, sitemap.xml
-css/style.css           design system + every section
-js/config.js            ← edit photos, captions, social links, copy here
-js/main.js              intro, nav, cursor, reveals, parallax, story, stage loop
-js/three-scene.js       the Three.js “ETHEREAL” scene
-js/gallery.js           masonry, filters, lightbox
-js/social.js            social cards, QR rendering, downloads, clipboard
-js/qrcode.js            dependency-free QR Code encoder (ISO/IEC 18004)
-js/vendor/              three.js r187 (MIT), vendored so the site works offline
-assets/images/          photographs + og-image.jpg (1200×630 share card)
-assets/icons/           YD monogram, wordmark, favicons, app icons
-assets/fonts/           Cormorant Garamond + Jost (self-hosted, SIL OFL)
-```
-
-`?v=__BUILD__` on the stylesheet and main script is replaced with the commit hash on every deploy,
-so returning visitors always get the new version.
-
-## Run it locally
-
-ES modules need a web server (opening the file directly won't work). From the repository root:
-
-```bash
-cd htdocs && python3 -m http.server 8080      # then open http://localhost:8080
-```
-
-## Customise
-
-Everything editable lives in **`js/config.js`**:
-
-- **Photos** — replace a file in `assets/images/` keeping its name, or change `src` (and `width`/`height`).
-  `position` is the focal point used when a photo is cropped (CSS `object-position`).
-- **Hero photo** — `images.hero`. If you change its filename also update the `<img>` and the
-  `<link rel="preload">` in `index.html` so it still loads first.
-- **Gallery** — add an object to `gallery` for each new photograph: `src`, `width`, `height`,
-  `ratio` (width ÷ height of the frame), `position`, `title`, `meta`, `tags`, `alt`.
-  Filters only show categories that actually contain photographs.
-  (Optional: `lqip` is a tiny base64 blur placeholder; leave it out and a champagne tone is used.)
-- **Social links** — `social[]`. QR codes, cards, menu and footer links all regenerate from this list.
-- **Copy** — headline strings in `content`. The same copy is in `index.html` for search engines;
-  update both if you rewrite a line.
-
-Colours and type are CSS variables at the top of `css/style.css` (`--ivory`, `--burgundy`, `--serif`, …).
-
-Missing photos degrade gracefully to an elegant “Photograph coming soon” placeholder.
-
-## QR codes
-
-Generated in the browser by `js/qrcode.js` — a from-scratch encoder (numeric / alphanumeric / byte
-modes, versions 1–40, error-correction L/M/Q/H, Reed–Solomon, all 8 masks with standard penalty scoring).
-The social codes use level **H** (30 % recovery) with a 4-module quiet zone, so the YD monogram in the
-centre is safe.
-
-Verified before shipping:
-
-- encoder output is **bit-identical to python-qrcode** for 174 test symbols (every version 1–40 at every level);
-- every code rendered on the page, every downloaded PNG and the combined sheet were decoded with ZXing and
-  return exactly:
-  - `https://www.facebook.com/yunisha.dhungana.7`
-  - `https://www.instagram.com/___yunisha.d`
-  - `https://www.tiktok.com/@__yunisha.d`
-
-## The 3D scene
-
-`js/three-scene.js` builds a glass pearl, a glass halo and two hairline gold orbits, floating droplets and
-drifting motes over a softly breathing ivory backdrop, lit by a procedural brand-tinted studio environment.
-
-- Desktop: physically based glass (transmission, iridescence, dispersion).
-- Phones / slower GPUs: a lighter pearl finish, fewer particles, capped pixel ratio — and the scene
-  measures its own frame time and steps down automatically if needed.
-- It renders only while the hero or footer is on screen (and pauses for the lightbox, menu and hidden tabs),
-  shares one `requestAnimationFrame` loop with the rest of the page, and disposes its GPU resources on exit.
-- No WebGL? A CSS-only pearl and orbit take its place.
-
-## Deploy
-
-Every push to `main` that touches `htdocs/` is validated and published to InfinityFree automatically
-(`/yunishadhungana.com.np/htdocs/`). One-time FTP setup: see the [repository README](../README.md).
-
-## Quality
-
-Lighthouse (desktop, local): **Performance 98 · Accessibility 100 · Best Practices 100 · SEO 100**.
-Semantic landmarks, skip link, visible focus styles, keyboard-operable lightbox and menu with focus traps,
-descriptive alt text, live regions for status messages, reduced-motion support, no layout shift.
-
-## Credits
-
-- Photography © Yuneesha Dhungana. All rights reserved.
-- YD monogram & wordmark: drawn for this site (outlined from Cormorant Garamond).
-- [three.js](https://threejs.org) — MIT licence (`js/vendor/three.LICENSE.txt`).
-- Cormorant Garamond & Jost — SIL Open Font License 1.1 (`assets/fonts/`).
-- Platform glyphs from Simple Icons (CC0); the logos are trademarks of their respective owners.
-
-© 2026 Yuneesha Dhungana.
+- the tokens `--bg --surface --ink --muted --accent --accent-2 --radius --font-display --font-body --font-script`;
+- `Tpl::photo()` for photos (responsive, protected, focal point);
+- `data-yd-gallery`, `data-yd-filters`, `data-yd-qr` and `data-reveal` hooks for behaviour.
