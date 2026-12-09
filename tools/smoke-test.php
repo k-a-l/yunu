@@ -84,6 +84,18 @@ $http = static function (string $method, string $path, array $post = [], array $
 };
 $clean = static fn (string $html): bool => !preg_match('/(Warning|Notice|Deprecated|Fatal error|Parse error)\s*:/', $html);
 
+echo "Files\n";
+// InfinityFree's FTPS server breaks the TLS data connection when an empty file is uploaded,
+// which stops the whole deploy, so every uploaded file needs content (deploy excludes skipped).
+$empty = [];
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/htdocs', FilesystemIterator::SKIP_DOTS)) as $file) {
+    $relative = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+    if ($file->isFile() && $file->getSize() === 0 && !preg_match('#^htdocs/(storage/(cache|keys|tmp|logs|data)|media/uploads)/#', $relative)) {
+        $empty[] = $relative;
+    }
+}
+$check($empty === [], 'no empty files to upload' . ($empty ? ' — add content to: ' . implode(', ', $empty) : ''));
+
 echo "Before the database exists\n";
 [$s, , $html] = $http('GET', $noDbBase . '/');
 $check($s === 200 && str_contains($html, 'data-template="blossom"') && $clean($html), 'public site renders its built-in content');

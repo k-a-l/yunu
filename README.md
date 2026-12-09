@@ -29,12 +29,13 @@ htdocs/                    → uploaded to the account's web folder (/htdocs/ or
   media/seed/              the original photos in every size · media/uploads/ new uploads
   storage/                 cache, encryption key, clean photo masters, logs (blocked)
 tools/                     smoke test, config writer, dev router, seed builder
+database/yunudb.sql        the same tables + starting content, for a phpMyAdmin import
 .github/workflows/deploy.yml   checks → FTPS deploy with retries
 ```
 
 ## One-time setup
 
-1. **Create the database.** In the InfinityFree control panel (account `if0_38007276`), go to **MySQL Databases** and create `yunudb`. Its full name becomes `if0_38007276_yunudb`. The same page shows the **MySQL hostname**, like `sql123.infinityfree.com`.
+1. **Create the database.** In the InfinityFree control panel (account `if0_38007276`), go to **MySQL Databases** and create `yunudb`. Its full name becomes `if0_38007276_yunudb`. The same page shows the **MySQL hostname**, like `sql123.infinityfree.com`. The site creates its tables by itself on the first visit; to set them up yourself instead, import `database/yunudb.sql` with phpMyAdmin.
 2. **Add the secret and the hostname.** In GitHub, open **Settings → Secrets and variables → Actions**:
    - **Secrets** tab: `FTP_PASSWORD` = your InfinityFree account password. InfinityFree uses the same password for FTP and MySQL.
    - **Variables** tab: `DB_HOST` = the MySQL hostname from step 1.
