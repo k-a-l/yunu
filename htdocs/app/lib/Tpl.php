@@ -41,7 +41,7 @@ final class Tpl
         return 'href="' . e($url) . '"' . (str_starts_with($url, 'http') ? ' target="_blank" rel="noopener noreferrer"' : '');
     }
 
-    /** Data for the browser scripts (gallery, QR, Mochi, protection, moods). */
+    /** Data for the browser scripts (gallery, QR, chatbot, protection, moods). */
     public static function clientData(array $site, string $tpl, array $look, bool $preview): array
     {
         $photos = array_map(static fn ($p) => array_intersect_key($p, array_flip([

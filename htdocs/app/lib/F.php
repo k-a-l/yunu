@@ -22,7 +22,7 @@ final class F
     {
         $type = $o['type'] ?? 'text';
         $attrs = '';
-        foreach (['placeholder', 'maxlength', 'pattern', 'autocomplete', 'min', 'max', 'step', 'inputmode'] as $a) {
+        foreach (['placeholder', 'maxlength', 'pattern', 'autocomplete', 'min', 'max', 'step', 'inputmode', 'autocapitalize', 'spellcheck'] as $a) {
             if (isset($o[$a])) {
                 $attrs .= ' ' . $a . '="' . e($o[$a]) . '"';
             }
@@ -65,7 +65,7 @@ final class F
 
     public static function range(string $name, string $label, $value, float $min, float $max, float $step, string $unit = ''): string
     {
-        return '<div class="fld fld--range"><label for="' . self::id($name) . '">' . e($label) . ' <output>' . e($value) . e($unit) . '</output></label>'
+        return '<div class="fld fld--range"><label for="' . self::id($name) . '">' . e($label) . '</label> <output for="' . self::id($name) . '">' . e($value) . e($unit) . '</output>'
             . '<input id="' . self::id($name) . '" type="range" name="' . e($name) . '" value="' . e($value) . '" min="' . $min . '" max="' . $max . '" step="' . $step . '" data-unit="' . e($unit) . '"></div>';
     }
 

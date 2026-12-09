@@ -8,15 +8,16 @@ foreach ($keys as $k) {
     $keyOptions[$k['id']] = $k['label'] . ' (' . $k['provider'] . ', ' . $k['hint'] . ')';
 }
 $providers = array_map(static fn ($p) => $p['label'], Companion::PROVIDERS);
+$botName = Companion::name($c);
 ?>
 <div class="grid2 grid2--wide">
   <form method="post" class="card stack">
     <?= Auth::csrfField() ?>
     <input type="hidden" name="action" value="companion.save">
-    <h2>Meet <?= e($c['name'] ?? 'Mochi') ?></h2>
+    <h2>Meet <?= e($botName) ?></h2>
     <?= F::toggle('enabled', 'Show the companion on the site', !empty($c['enabled'])) ?>
     <div class="grid2">
-      <?= F::text('name', 'Name', $c['name'] ?? 'Mochi', ['maxlength' => 30]) ?>
+      <?= F::text('name', 'Name', $botName, ['maxlength' => 30, 'help' => 'Shown everywhere on the site — buttons, chat and greeting.']) ?>
       <?= F::select('persona', 'Personality', ['sweet' => 'Sweet & gentle', 'playful' => 'Playful & bubbly', 'elegant' => 'Elegant & poised'], $c['persona'] ?? 'sweet') ?>
     </div>
     <fieldset class="avatars"><legend>Look</legend>
@@ -24,9 +25,9 @@ $providers = array_map(static fn ($p) => $p['label'], Companion::PROVIDERS);
       <label class="avatar"><input type="radio" name="avatar" value="<?= e($a) ?>"<?= ($c['avatar'] ?? 'mochi') === $a ? ' checked' : '' ?>><span class="avatar__pic" data-mascot="<?= e($a) ?>"></span><small><?= e($label) ?></small></label>
 <?php endforeach; ?>
     </fieldset>
-    <?= F::area('greeting', 'First message', $c['greeting'] ?? '', ['rows' => 2, 'maxlength' => 220]) ?>
+    <?= F::area('greeting', 'First message', $c['greeting'] ?? '', ['rows' => 2, 'maxlength' => 220, 'help' => 'Write <code>{name}</code> where the bot’s name should go — it follows the name above.']) ?>
     <?= F::area('quickReplies', 'Quick questions (one per line)', F::lines((array) ($c['quickReplies'] ?? [])), ['rows' => 4]) ?>
-    <?= F::area('knowledge', 'Extra things Mochi may tell visitors', $c['knowledge'] ?? '', ['rows' => 4, 'maxlength' => 1200, 'help' => 'Only share what you’re happy for anyone to read. Mochi already knows the words on the site.']) ?>
+    <?= F::area('knowledge', 'Extra things ' . $botName . ' may tell visitors', $c['knowledge'] ?? '', ['rows' => 4, 'maxlength' => 1200, 'help' => 'Only share what you’re happy for anyone to read. ' . e($botName) . ' already knows the words on the site.']) ?>
 
     <h3>Brain</h3>
     <div class="radios">
@@ -38,7 +39,7 @@ $providers = array_map(static fn ($p) => $p['label'], Companion::PROVIDERS);
     <?= F::toggle('fallback', 'If the key fails, try the free brain before the built-in one', !empty($c['fallback'])) ?>
 
     <h3>Voice</h3>
-    <?= F::toggle('voice_enabled', 'Mochi can talk out loud', !empty($v['enabled']), 'Uses the visitor’s own device voices — free and private.') ?>
+    <?= F::toggle('voice_enabled', $botName . ' can talk out loud', !empty($v['enabled']), 'Uses the visitor’s own device voices — free and private.') ?>
     <?= F::toggle('voice_autoSpeak', 'Speak replies automatically', !empty($v['autoSpeak']), 'Off = visitors tap the speaker button.') ?>
     <?= F::toggle('voice_listen', 'Visitors can talk with the microphone', !empty($v['listen']), 'Chrome, Edge and Safari.') ?>
     <div class="grid2">
@@ -47,7 +48,7 @@ $providers = array_map(static fn ($p) => $p['label'], Companion::PROVIDERS);
     </div>
     <div class="row"><button class="btn btn--soft" type="button" data-voice-test><?= Tpl::icon('speaker') ?> Hear the voice</button></div>
     <?= F::text('limitPerHour', 'Messages per visitor per hour (key mode)', (int) ($c['limitPerHour'] ?? 40), ['type' => 'number', 'min' => 5, 'max' => 500]) ?>
-    <div class="savebar"><button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save Mochi</button></div>
+    <div class="savebar"><button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save <?= e($botName) ?></button></div>
   </form>
 
   <div class="stack">
@@ -55,7 +56,7 @@ $providers = array_map(static fn ($p) => $p['label'], Companion::PROVIDERS);
       <h2><?= F::icon('key') ?> API keys</h2>
       <p class="muted">Keys are encrypted before they are stored and are only ever used by this server.</p>
 <?php if (!$keys): ?>
-      <p class="empty">No keys yet — Mochi is happily using the free brain.</p>
+      <p class="empty">No keys yet — <?= e($botName) ?> is happily using the free brain.</p>
 <?php else: ?>
       <ul class="keys">
 <?php foreach ($keys as $k): ?>

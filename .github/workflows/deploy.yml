@@ -4,6 +4,8 @@ name: Deploy to InfinityFree
 #
 # Setup — repo → Settings → Secrets and variables → Actions
 #   Secret     FTP_PASSWORD     InfinityFree account password (used for FTP *and* MySQL)
+#   Secret     ADMIN_EMAIL      the owner's email — the only address that may create the
+#                               dashboard account at /super-admin (comma-separate several)
 #   Variable   DB_HOST          MySQL hostname from InfinityFree → MySQL Databases
 #                               (sqlNNN.infinityfree.com). Until it is set, the site runs on
 #                               built-in content and /super-admin shows the setup steps.
@@ -175,6 +177,7 @@ jobs:
           DB_NAME: ${{ vars.DB_NAME || format('{0}_yunudb', env.FTP_USERNAME) }}
           DB_USER: ${{ vars.DB_USER || env.FTP_USERNAME }}
           APP_KEY: ${{ secrets.APP_KEY }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL || vars.ADMIN_EMAIL }}
         run: php tools/write-config.php
 
       # InfinityFree's FTP server sometimes drops the connection ("Timeout (control socket)").

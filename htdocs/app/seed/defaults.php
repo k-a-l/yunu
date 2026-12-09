@@ -119,10 +119,10 @@ return [
 
         'companion' => [
             'enabled'      => true,
-            'name'         => 'Mochi',
+            'name'         => 'Yunu',
             'avatar'       => 'mochi',    // mochi | kitty | cloud
             'persona'      => 'sweet',    // sweet | playful | elegant
-            'greeting'     => 'Hi! I’m Mochi 🍓 Yuneesha’s little helper. Ask me anything about her or this site!',
+            'greeting'     => 'Hi! I’m {name} 🍓 Yuneesha’s little helper. Ask me anything about her or this site!', // {name} = the bot's name
             'provider'     => 'pollinations', // pollinations | key | offline
             'keyId'        => 0,
             'fallback'     => true,       // try Pollinations, then the built-in brain
@@ -156,6 +156,11 @@ return [
 
         'notes' => [
             'enabled' => true,
+        ],
+
+        // Outgoing email for password resets (Dashboard → Email). The password is stored encrypted.
+        'mail' => [
+            'host' => '', 'port' => 587, 'secure' => 'tls', 'username' => '', 'password' => '', 'fromEmail' => '', 'fromName' => '',
         ],
     ],
 

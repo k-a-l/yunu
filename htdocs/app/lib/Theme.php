@@ -38,13 +38,38 @@ final class Theme
             'palette' => 'cherry', 'font' => 'bodoni-manrope', 'radius' => 0, 'frame' => 'rect',
             'effects' => ['marquee' => true],
         ],
+        'natural' => [
+            'label' => 'Natural', 'mood' => 'Fresh & grounded', 'emoji' => '🌿',
+            'desc' => 'Sage and linen, organic shapes, a pressed-botanical gallery and softly falling leaves.',
+            'palette' => 'sage', 'font' => 'fraunces-manrope', 'radius' => 22, 'frame' => 'blob',
+            'effects' => ['leaves' => true],
+        ],
+        'festive' => [
+            'label' => 'Festive', 'mood' => 'Bright & celebratory', 'emoji' => '🪔',
+            'desc' => 'Marigold garlands, glowing diyos and rangoli colours — made for Tihar, Dashain and every celebration.',
+            'palette' => 'marigold', 'font' => 'fraunces-nunito', 'radius' => 18, 'frame' => 'arch',
+            'effects' => ['diyas' => true, 'petals' => true],
+        ],
+        'golden' => [
+            'label' => 'Golden Hour', 'mood' => 'Warm & romantic', 'emoji' => '🌅',
+            'desc' => 'A low sun over soft hills, sun-kissed prints, gentle light leaks and postcard-style links.',
+            'palette' => 'sunset', 'font' => 'cormorant-jost', 'radius' => 14, 'frame' => 'soft',
+            'effects' => ['sunrays' => true, 'grain' => true],
+        ],
+        'minimal' => [
+            'label' => 'Minimal', 'mood' => 'Clean & modern', 'emoji' => '🤍',
+            'desc' => 'White space, a precise grid, numbered sections and quiet type — polished for brands.',
+            'palette' => 'mono', 'font' => 'jost-manrope', 'radius' => 0, 'frame' => 'rect',
+            'effects' => [],
+        ],
     ];
 
     public const EFFECTS = [
         'petals' => 'Falling petals', 'hearts' => 'Floating hearts', 'sparkles' => 'Sparkle cursor trail',
         'twinkle' => 'Twinkling stars', 'grain' => 'Film grain', 'jewel' => '3D glass jewel',
         'cursor' => 'Custom cursor', 'doodles' => 'Hand-drawn doodles', 'spotlight' => 'Spotlight follows cursor',
-        'marquee' => 'Moving headline ribbon',
+        'marquee' => 'Moving headline ribbon', 'leaves' => 'Falling leaves', 'diyas' => 'Glowing diyos & embers',
+        'sunrays' => 'Sun glow & light leaks',
     ];
 
     public const PALETTES = [
@@ -58,6 +83,11 @@ final class Theme
         'noir-gold'     => ['label' => 'Noir gold',       'bg' => '#121114', 'surface' => '#1D1B20', 'ink' => '#F3ECE2', 'muted' => '#A89F93', 'accent' => '#D9B36F', 'accent2' => '#C4737F'],
         'midnight-rose' => ['label' => 'Midnight rose',   'bg' => '#1A1220', 'surface' => '#26192E', 'ink' => '#FAEAF1', 'muted' => '#B79DB1', 'accent' => '#F27DA8', 'accent2' => '#A68BF1'],
         'cherry'        => ['label' => 'Cherry cola',     'bg' => '#FBF7F2', 'surface' => '#FFFFFF', 'ink' => '#1B1415', 'muted' => '#776966', 'accent' => '#C8102E', 'accent2' => '#E7B3A2'],
+        'sage'          => ['label' => 'Sage & linen',    'bg' => '#F3F0E6', 'surface' => '#FFFDF7', 'ink' => '#26342A', 'muted' => '#6C7A68', 'accent' => '#4E7B54', 'accent2' => '#C67B4E'],
+        'marigold'      => ['label' => 'Marigold',        'bg' => '#FFF6E5', 'surface' => '#FFFFFF', 'ink' => '#3C1A0D', 'muted' => '#8B5A3C', 'accent' => '#E35D0A', 'accent2' => '#B0175F'],
+        'sunset'        => ['label' => 'Sunset',          'bg' => '#FFF3EA', 'surface' => '#FFFFFF', 'ink' => '#3A231F', 'muted' => '#93695B', 'accent' => '#D45F46', 'accent2' => '#E8A13A'],
+        'mono'          => ['label' => 'Ink & paper',     'bg' => '#FFFFFF', 'surface' => '#F4F4F1', 'ink' => '#141414', 'muted' => '#6B6B6B', 'accent' => '#141414', 'accent2' => '#B59F82'],
+        'forest-night'  => ['label' => 'Forest night',    'bg' => '#131A15', 'surface' => '#1C2520', 'ink' => '#EDEFE6', 'muted' => '#9DAA9B', 'accent' => '#8DBA7F', 'accent2' => '#E0A36F'],
     ];
 
     public const FONTS = [
@@ -66,6 +96,7 @@ final class Theme
         'caveat-quicksand' => ['label' => 'Caveat + Quicksand — handwritten', 'display' => 'Caveat', 'body' => 'Quicksand', 'script' => 'Caveat'],
         'bodoni-manrope'   => ['label' => 'Bodoni Moda + Manrope — high fashion', 'display' => 'Bodoni Moda', 'body' => 'Manrope', 'script' => 'Dancing Script'],
         'fraunces-manrope' => ['label' => 'Fraunces + Manrope — modern & warm', 'display' => 'Fraunces', 'body' => 'Manrope', 'script' => 'Dancing Script'],
+        'jost-manrope'     => ['label' => 'Jost + Manrope — clean & modern', 'display' => 'Jost', 'body' => 'Manrope', 'script' => 'Dancing Script'],
     ];
 
     /** family => [[file, style, weight-range], …] — all self-hosted under assets/fonts. */
@@ -100,26 +131,105 @@ final class Theme
         return isset(self::TEMPLATES[$name]);
     }
 
-    /** Which mood to render: admin preview → visitor choice (if allowed) → default. */
+    /**
+     * Which mood to render: admin preview → the visitor's pick on this visit (?mood=, when the
+     * picker is on) → a scheduled theme → the visitor's saved pick → the default.
+     */
     public static function resolve(array $site, ?string $preview = null): string
     {
         if ($preview !== null && self::exists($preview)) {
             return $preview;
         }
-        $default = (string) ($site['design']['template'] ?? 'blossom');
+        $design = (array) ($site['design'] ?? []);
+        $default = (string) ($design['template'] ?? 'blossom');
         $default = self::exists($default) ? $default : 'blossom';
-        if (empty($site['design']['moodSwitcher'])) {
-            return $default;
-        }
+        $switcher = !empty($design['moodSwitcher']);
         $asked = (string) ($_GET['mood'] ?? '');
-        if ($asked !== '' && self::exists($asked)) {
+        if ($switcher && $asked !== '' && self::exists($asked)) {
             if (!headers_sent()) {
                 setcookie('yd_mood', $asked, ['expires' => time() + 86400 * 60, 'path' => '/', 'samesite' => 'Lax', 'secure' => Http::isHttps()]);
             }
             return $asked;
         }
+        $rule = self::scheduled($design);
+        if ($rule !== null) {
+            return (string) $rule['template'];
+        }
         $cookie = (string) ($_COOKIE['yd_mood'] ?? '');
-        return self::exists($cookie) ? $cookie : $default;
+        return $switcher && self::exists($cookie) ? $cookie : $default;
+    }
+
+    /** The schedule rule that applies at $now (the first enabled match wins), or null. */
+    public static function scheduled(array $design, ?DateTimeImmutable $now = null): ?array
+    {
+        $now ??= new DateTimeImmutable('now');
+        foreach ((array) ($design['schedule'] ?? []) as $rule) {
+            if (is_array($rule) && !empty($rule['enabled']) && self::exists((string) ($rule['template'] ?? '')) && self::ruleMatches($rule, $now)) {
+                return $rule;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A rule matches when every part it sets matches: a date range (optionally every year,
+     * also across New Year), weekdays (1 = Monday … 7 = Sunday) and a daily time window
+     * (which may run past midnight, e.g. 19:00–06:00).
+     */
+    public static function ruleMatches(array $r, DateTimeImmutable $now): bool
+    {
+        $from = (string) ($r['from'] ?? '');
+        $to = (string) ($r['to'] ?? '');
+        if ($from !== '' || $to !== '') {
+            if (!empty($r['yearly'])) {
+                $day = $now->format('m-d');
+                $f = $from !== '' ? substr($from, 5) : '01-01';
+                $t = $to !== '' ? substr($to, 5) : '12-31';
+                $inRange = $f <= $t ? ($day >= $f && $day <= $t) : ($day >= $f || $day <= $t);
+            } else {
+                $day = $now->format('Y-m-d');
+                $inRange = ($from === '' || $day >= $from) && ($to === '' || $day <= $to);
+            }
+            if (!$inRange) {
+                return false;
+            }
+        }
+        $days = array_map('intval', (array) ($r['days'] ?? []));
+        if ($days !== [] && !in_array((int) $now->format('N'), $days, true)) {
+            return false;
+        }
+        $start = (string) ($r['start'] ?? '');
+        $end = (string) ($r['end'] ?? '');
+        if ($start !== '' || $end !== '') {
+            $time = $now->format('H:i');
+            $s = $start !== '' ? $start : '00:00';
+            $e = $end !== '' ? $end : '24:00';
+            if (!($s <= $e ? ($time >= $s && $time < $e) : ($time >= $s || $time < $e))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Plain-language summary of a rule for the dashboard. */
+    public static function describeRule(array $r): string
+    {
+        $parts = [];
+        $fmt = static fn (string $d, bool $yearly) => $d === '' ? '' : date($yearly ? 'j M' : 'j M Y', (int) strtotime($d));
+        $from = $fmt((string) ($r['from'] ?? ''), !empty($r['yearly']));
+        $to = $fmt((string) ($r['to'] ?? ''), !empty($r['yearly']));
+        if ($from !== '' || $to !== '') {
+            $parts[] = ($from !== '' ? $from : '…') . ($to !== '' && $to !== $from ? ' – ' . $to : '') . (!empty($r['yearly']) ? ', every year' : '');
+        }
+        $names = [1 => 'Mon', 2 => 'Tue', 3 => 'Wed', 4 => 'Thu', 5 => 'Fri', 6 => 'Sat', 7 => 'Sun'];
+        $days = array_map('intval', (array) ($r['days'] ?? []));
+        if ($days !== []) {
+            $parts[] = implode(', ', array_map(static fn ($d) => $names[$d] ?? '', $days));
+        }
+        if (($r['start'] ?? '') !== '' || ($r['end'] ?? '') !== '') {
+            $parts[] = (($r['start'] ?? '') ?: '00:00') . '–' . (($r['end'] ?? '') ?: '24:00');
+        }
+        return $parts ? implode(' · ', $parts) : 'always';
     }
 
     /** The full look for a mood: template defaults + saved overrides (+ an unsaved draft). */

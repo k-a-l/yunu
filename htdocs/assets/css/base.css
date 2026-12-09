@@ -1,6 +1,6 @@
 /* ==========================================================================
    Shared foundation for every mood: photos & frames, buttons, gallery lightbox,
-   QR cards, the note form, Mochi (the companion), the mood picker, toasts,
+   QR cards, the note form, the chatbot (companion), the mood picker, toasts,
    reveal motion and copy protection. Colours/fonts come from theme tokens:
    --bg --surface --ink --muted --accent --accent-2 --accent-ink --line --soft
    --radius --font-display --font-body --font-script
@@ -155,7 +155,7 @@ html[data-motion="off"] [data-reveal], html[data-motion="off"] .ph img { transit
 }
 .yd-toast.is-on { transform: translate(-50%, 0); visibility: visible; transition: transform .45s cubic-bezier(.34,1.56,.64,1); }
 
-/* ---------- Dock: mood picker + Mochi ---------- */
+/* ---------- Dock: mood picker + chatbot ---------- */
 .yd-dock { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 800; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; }
 .yd-dock > * { pointer-events: auto; }
 .yd-round {
@@ -184,7 +184,7 @@ html[data-motion="off"] [data-reveal], html[data-motion="off"] .ph img { transit
 .yd-mood__sw { display: flex; }
 .yd-mood__sw i { width: 14px; height: 14px; border-radius: 50%; margin-left: -4px; box-shadow: 0 0 0 2px var(--surface); }
 
-/* ---------- Mochi, the companion ---------- */
+/* ---------- The chatbot (companion) ---------- */
 .yd-buddy { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
 .yd-buddy__launch { position: relative; width: 72px; height: 72px; border: 0; padding: 0; background: none; cursor: pointer; filter: drop-shadow(0 14px 22px rgba(0,0,0,.22)); }
 .yd-buddy__launch:hover .yd-mascot { transform: translateY(-4px) rotate(-4deg); }
@@ -297,3 +297,15 @@ html[data-protect~="rightClick"] .ph img, html[data-protect~="drag"] .ph img { -
 @keyframes yd-pulse { 50% { box-shadow: 0 0 0 8px rgba(255, 85, 119, .18); } }
 @keyframes yd-heart-burst { 0% { opacity: 1; transform: translate(-50%, -50%) scale(.2); } 60% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -60px))) scale(1.2) rotate(var(--rot, 0deg)); } }
 .yd-burst { position: fixed; z-index: 1100; pointer-events: none; color: var(--accent); width: 22px; height: 22px; animation: yd-heart-burst .9s cubic-bezier(.16,1,.3,1) forwards; }
+
+/* ---------- Light leaks (sunrays effect) ---------- */
+.fx-sunrays body::before {
+  content: ""; position: fixed; inset: -25%; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38% 32% at 82% 12%, color-mix(in srgb, var(--accent-2) 34%, transparent), transparent 70%),
+    radial-gradient(30% 28% at 12% 88%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%),
+    radial-gradient(22% 18% at 60% 55%, color-mix(in srgb, var(--accent-2) 12%, transparent), transparent 70%);
+  animation: yd-leak 22s ease-in-out infinite alternate;
+}
+@keyframes yd-leak { to { transform: translate3d(-5%, 4%, 0) rotate(4deg) scale(1.05); } }
+html[data-motion="calm"].fx-sunrays body::before { animation-duration: 40s; }

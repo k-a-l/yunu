@@ -12,14 +12,24 @@ final class Admin
         'content'    => ['Words', 'text'],
         'photos'     => ['Photos', 'image'],
         'socials'    => ['Social links', 'link'],
-        'design'     => ['Look & mood', 'palette'],
-        'companion'  => ['Mochi & API keys', 'talk'],
+        'design'     => ['Themes & look', 'palette'],
+        'companion'  => ['Chatbot & API keys', 'talk'],
         'protection' => ['Photo protection', 'shield'],
         'seo'        => ['SEO & crawlers', 'globe'],
         'notes'      => ['Notes inbox', 'mail'],
         'account'    => ['Account & 2FA', 'user'],
+        'email'      => ['Email', 'send'],
         'system'     => ['System', 'gear'],
     ];
+
+    /** Menu label — the chatbot entry carries the bot's current name. */
+    public static function navLabel(string $key, array $site): string
+    {
+        if ($key === 'companion') {
+            return Companion::name($site['companion'] ?? []) . ' & API keys';
+        }
+        return self::NAV[$key][0] ?? $key;
+    }
 
     /** @return array{0:string,1:string,2:string} */
     public static function handle(string $action, array $in): array
@@ -239,6 +249,51 @@ final class Admin
         return ['ok', 'That mood is back to its original look.', 'design&edit=' . rawurlencode($tpl)];
     }
 
+    /** Theme schedule: rows in priority order; empty rows and ticked "remove" rows are dropped. */
+    private static function aScheduleSave(array $in): array
+    {
+        $date = static fn ($v): string => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $v) && strtotime((string) $v) !== false ? (string) $v : '';
+        $time = static fn ($v): string => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) $v) ? (string) $v : '';
+        $rules = [];
+        foreach ((array) ($in['rules'] ?? []) as $pos => $r) {
+            if (!is_array($r) || !empty($r['remove']) || !Theme::exists((string) ($r['template'] ?? ''))) {
+                continue;
+            }
+            [$from, $to] = [$date($r['from'] ?? ''), $date($r['to'] ?? '')];
+            if ($from !== '' && $to !== '' && empty($r['yearly']) && $to < $from) {
+                [$from, $to] = [$to, $from];
+            }
+            $days = array_values(array_unique(array_filter(array_map('intval', (array) ($r['days'] ?? [])), static fn ($d) => $d >= 1 && $d <= 7)));
+            sort($days);
+            $rules[(int) $pos] = [
+                'id' => preg_match('/^[a-z0-9]{6,16}$/', (string) ($r['id'] ?? '')) ? (string) $r['id'] : random_id(8),
+                'enabled' => !empty($r['enabled']),
+                'template' => (string) $r['template'],
+                'label' => clean_text($r['label'] ?? '', 40),
+                'from' => $from,
+                'to' => $to,
+                'yearly' => !empty($r['yearly']),
+                'start' => $time($r['start'] ?? ''),
+                'end' => $time($r['end'] ?? ''),
+                'days' => count($days) === 7 ? [] : $days,
+            ];
+        }
+        if (preg_match('/^(\d+):(up|down)$/', (string) ($in['move'] ?? ''), $m) && isset($rules[$m[1]])) {
+            $keys = array_keys($rules);
+            $i = (int) array_search((int) $m[1], $keys, true);
+            $j = $m[2] === 'up' ? $i - 1 : $i + 1;
+            if (isset($keys[$j])) {
+                [$keys[$i], $keys[$j]] = [$keys[$j], $keys[$i]];
+                $rules = array_combine($keys, array_map(static fn ($k) => $rules[$k], $keys));
+            }
+        }
+        $design = (array) Store::get('design');
+        $design['schedule'] = array_slice(array_values($rules), 0, 20);
+        Store::set('design', $design);
+        Auth::audit('schedule.save', count($design['schedule']) . ' rule(s)');
+        return ['ok', $design['schedule'] ? 'Theme schedule saved. 🗓️' : 'Schedule cleared — the default theme shows all the time.', 'design#schedule'];
+    }
+
     /* -------------------------------------------------------------- companion */
     private static function aCompanionSave(array $in): array
     {
@@ -250,7 +305,7 @@ final class Admin
         }
         Store::set('companion', [
             'enabled' => !empty($in['enabled']),
-            'name' => clean_text($in['name'] ?? 'Mochi', 30) ?: 'Mochi',
+            'name' => clean_text($in['name'] ?? 'Yunu', 30) ?: 'Yunu',
             'avatar' => in_array($in['avatar'] ?? '', ['mochi', 'kitty', 'cloud'], true) ? $in['avatar'] : 'mochi',
             'persona' => in_array($in['persona'] ?? '', ['sweet', 'playful', 'elegant'], true) ? $in['persona'] : 'sweet',
             'greeting' => clean_text($in['greeting'] ?? '', 220),
@@ -266,7 +321,7 @@ final class Admin
             'limitPerHour' => max(5, min(500, (int) ($in['limitPerHour'] ?? 40))),
         ]);
         Auth::audit('companion.save', $provider);
-        return ['ok', 'Mochi’s settings saved. 🍓', 'companion'];
+        return ['ok', Companion::name((array) Store::get('companion')) . '’s settings saved. 🍓', 'companion'];
     }
 
     private static function aKeyAdd(array $in): array
@@ -277,7 +332,7 @@ final class Admin
             return ['error', $e->getMessage(), 'companion'];
         }
         Auth::audit('key.add', '#' . $id . ' ' . ($in['provider'] ?? ''));
-        return ['ok', 'Key saved (encrypted). Use “Test” to check it, then pick it for Mochi.', 'companion'];
+        return ['ok', 'Key saved (encrypted). Use “Test” to check it, then pick it for the chatbot.', 'companion'];
     }
 
     private static function aKeyDelete(array $in): array
@@ -375,7 +430,7 @@ final class Admin
         if ($new !== (string) ($in['confirm'] ?? '')) {
             return ['error', 'The new passwords do not match.', 'account'];
         }
-        if ($problem = Auth::passwordProblem($new, (string) $row['username'])) {
+        if ($problem = Auth::passwordProblem($new, (string) $row['email'])) {
             return ['error', $problem, 'account'];
         }
         Db::update('admins', ['pass_hash' => Auth::hash($new)], 'id = :id', ['id' => $row['id']]);
@@ -383,6 +438,108 @@ final class Admin
         Auth::login(Db::one('SELECT * FROM {admins} WHERE id = ?', [(int) $row['id']]));
         Auth::audit('account.password');
         return ['ok', 'Password changed. Other devices were signed out.', 'account'];
+    }
+
+    /** Change the sign-in email. With email set up, the new address must be confirmed first. */
+    private static function aAccountEmail(array $in): array
+    {
+        $user = Auth::user();
+        $row = Db::one('SELECT * FROM {admins} WHERE id = ?', [(int) $user['id']]);
+        if (!password_verify((string) ($in['current'] ?? ''), (string) $row['pass_hash'])) {
+            return ['error', 'Your current password is not right.', 'account'];
+        }
+        $new = Auth::normalizeEmail($in['email'] ?? '');
+        if ($new === '') {
+            return ['error', 'That email address does not look right.', 'account'];
+        }
+        if ($new === (string) $row['email']) {
+            return ['quiet', 'That is already your email.', 'account'];
+        }
+        $taken = Auth::findByEmail($new);
+        if ($taken !== null && (int) $taken['id'] !== (int) $row['id']) {
+            return ['error', 'That email is already used by another account.', 'account'];
+        }
+        if (!Mailer::configured()) {
+            Db::update('admins', ['email' => $new, 'username' => mb_substr($new, 0, 60), 'email_verified_at' => 0], 'id = :id', ['id' => (int) $row['id']]);
+            Auth::audit('email.change', 'direct');
+            return ['ok', 'Email changed. Set up email sending (Email page), then confirm the address here.', 'account'];
+        }
+        $raw = Auth::issueToken((int) $row['id'], 'email', 172800, $new);
+        [$ok, $err] = self::sendLink($new, 'Confirm your new email', 'You asked to use this address to sign in to ' . self::owner() . '’s dashboard. Confirm it and password-reset links will come here.', 'Confirm this email', $raw, 'Didn’t ask for this? Ignore this email — nothing changes.');
+        if (!$ok) {
+            return ['error', 'Could not send the confirmation email: ' . $err, 'account'];
+        }
+        Auth::audit('email.change', 'link sent');
+        return ['ok', 'Almost done — open the link we just sent to ' . $new . '. Until then you keep signing in with your current email.', 'account'];
+    }
+
+    private static function aAccountVerify(array $in): array
+    {
+        $user = Auth::user();
+        $email = (string) ($user['email'] ?? '');
+        if ($email === '') {
+            return ['error', 'Add your email first.', 'account'];
+        }
+        if (!Mailer::configured()) {
+            return ['error', 'Set up email sending first — then come back and confirm your address.', 'email'];
+        }
+        $raw = Auth::issueToken((int) $user['id'], 'verify', 172800);
+        [$ok, $err] = self::sendLink($email, 'Confirm your email', 'One tap confirms that password-reset links for ' . self::owner() . '’s dashboard reach you here.', 'Confirm my email', $raw, 'Didn’t ask for this? You can ignore this email.');
+        if (!$ok) {
+            return ['error', 'Could not send the email: ' . $err, 'account'];
+        }
+        Auth::audit('email.verify', 'link sent');
+        return ['ok', 'Sent! Open the link in ' . $email . ' to confirm it.', 'account'];
+    }
+
+    private static function owner(): string
+    {
+        return plain(Store::get('identity')['firstName'] ?? 'the');
+    }
+
+    private static function sendLink(string $to, string $title, string $intro, string $button, string $token, string $outro): array
+    {
+        [$text, $html] = Mailer::linkMail($title, $intro, $button, site_url('super-admin/?p=verify&token=' . $token), $outro);
+        return Mailer::send($to, $title . ' — ' . self::owner() . '’s dashboard', $text, $html);
+    }
+
+    /* ------------------------------------------------------------------ email */
+    private static function aEmailSave(array $in): array
+    {
+        $old = (array) Store::get('mail');
+        $host = strtolower(clean_text($in['host'] ?? '', 190));
+        if ($host !== '' && !preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/', $host)) {
+            return ['error', 'The server should be a hostname like smtp.gmail.com.', 'email'];
+        }
+        $fromEmail = Auth::normalizeEmail($in['fromEmail'] ?? '');
+        if (trim((string) ($in['fromEmail'] ?? '')) !== '' && $fromEmail === '') {
+            return ['error', 'The “send as” address does not look like an email.', 'email'];
+        }
+        $password = (string) ($in['password'] ?? '');
+        $stored = !empty($in['clearPassword']) ? '' : ($password !== '' ? Vault::encrypt($password) : (string) ($old['password'] ?? ''));
+        Store::set('mail', [
+            'host' => $host,
+            'port' => max(1, min(65535, (int) ($in['port'] ?? 587) ?: 587)),
+            'secure' => ($in['secure'] ?? 'tls') === 'ssl' ? 'ssl' : 'tls',
+            'username' => clean_text($in['username'] ?? '', 190),
+            'password' => $stored,
+            'fromEmail' => $fromEmail,
+            'fromName' => clean_text($in['fromName'] ?? '', 80),
+        ]);
+        Auth::audit('email.save', $host);
+        return ['ok', 'Email settings saved — send a test to check them.', 'email'];
+    }
+
+    private static function aEmailTest(array $in): array
+    {
+        $user = Auth::user();
+        $to = Auth::normalizeEmail($in['to'] ?? '') ?: (string) ($user['email'] ?? '');
+        if ($to === '') {
+            return ['error', 'Type an address to send the test to.', 'email'];
+        }
+        [$ok, $err] = Mailer::send($to, 'Test email from ' . self::owner() . '’s dashboard', "It works! Your website can send email.\n\nPassword-reset links will arrive this way.");
+        Auth::audit('email.test', $ok ? 'sent' : 'failed');
+        return $ok ? ['quiet', 'Test email sent to ' . $to . ' — check the inbox (and spam). 💌', 'email'] : ['error', 'Could not send: ' . $err, 'email'];
     }
 
     private static function aTotpBegin(array $in): array
@@ -472,7 +629,7 @@ final class Admin
     public static function exportBackup(): array
     {
         $settings = [];
-        foreach (Db::all("SELECT k, v FROM {settings} WHERE k NOT IN ('schema_version', 'seeded_at')") as $row) {
+        foreach (Db::all("SELECT k, v FROM {settings} WHERE k NOT IN ('schema_version', 'seeded_at', 'mail')") as $row) {
             $settings[$row['k']] = json_decode((string) $row['v'], true);
         }
         return [
@@ -509,7 +666,7 @@ final class Admin
                 'EXIF (auto-rotate)' => function_exists('exif_read_data'),
                 'Fileinfo (upload checks)' => class_exists('finfo'),
                 'Sodium (key encryption)' => function_exists('sodium_crypto_secretbox'),
-                'cURL (Mochi with a key)' => function_exists('curl_init'),
+                'cURL (chatbot with a key)' => function_exists('curl_init'),
                 'PDO MySQL' => extension_loaded('pdo_mysql'),
                 'mbstring' => extension_loaded('mbstring'),
             ],

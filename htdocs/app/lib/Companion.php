@@ -1,6 +1,6 @@
 <?php
 /**
- * Mochi, the companion bot.
+ * The companion chatbot (its name is set in the dashboard — Yunu by default).
  * - Free mode: the visitor's browser calls Pollinations' keyless endpoint (no account, no key).
  * - Key mode: any OpenAI-compatible provider; the key is decrypted and used only here, server-side.
  * - If everything fails, the browser falls back to a built-in brain that answers from site content.
@@ -27,6 +27,12 @@ final class Companion
         'elegant' => 'You are graceful, poised and kind, with soft, refined wording.',
     ];
 
+    /** The bot's name as set in the dashboard. */
+    public static function name(array $c): string
+    {
+        return clean_text($c['name'] ?? 'Yunu', 30) ?: 'Yunu';
+    }
+
     /** Only what the browser needs. Never includes keys. */
     public static function publicConfig(array $c): array
     {
@@ -41,10 +47,10 @@ final class Companion
         $voice = (array) ($c['voice'] ?? []);
         return [
             'enabled' => $enabled,
-            'name' => clean_text($c['name'] ?? 'Mochi', 30) ?: 'Mochi',
+            'name' => self::name($c),
             'avatar' => in_array($c['avatar'] ?? '', ['mochi', 'kitty', 'cloud'], true) ? $c['avatar'] : 'mochi',
             'persona' => isset(self::PERSONAS[$c['persona'] ?? '']) ? $c['persona'] : 'sweet',
-            'greeting' => (string) ($c['greeting'] ?? ''),
+            'greeting' => str_replace('{name}', self::name($c), (string) ($c['greeting'] ?? '')),
             'mode' => $mode,
             'fallback' => !empty($c['fallback']),
             'quickReplies' => array_values(array_slice(array_filter(array_map('strval', (array) ($c['quickReplies'] ?? []))), 0, 6)),
@@ -107,7 +113,7 @@ final class Companion
     public static function systemPrompt(array $site): string
     {
         $c = (array) ($site['companion'] ?? []);
-        $name = $c['name'] ?? 'Mochi';
+        $name = self::name($c);
         $person = plain($site['identity']['displayName'] ?? 'her');
         $first = plain($site['identity']['firstName'] ?? $person);
         $persona = self::PERSONAS[$c['persona'] ?? 'sweet'] ?? self::PERSONAS['sweet'];
@@ -127,7 +133,7 @@ final class Companion
         $keyId = (int) ($cfg['keyId'] ?? 0);
         $row = $keyId > 0 ? Db::one('SELECT * FROM {api_keys} WHERE id = ?', [$keyId]) : null;
         if ($row === null) {
-            throw new RuntimeException('No API key is selected for Mochi.');
+            throw new RuntimeException('No API key is selected for the chatbot.');
         }
         $text = self::call($row, array_merge([['role' => 'system', 'content' => self::systemPrompt($site)]], $messages), 320);
         Db::update('api_keys', ['last_used_at' => time()], 'id = :id', ['id' => $keyId]);

@@ -5,9 +5,34 @@ $totpOn = (int) $admin['totp_enabled'] === 1;
 $setup = isset($_GET['totp']) && !empty($_SESSION['totp_pending']) && !$totpOn;
 $log = Db::all('SELECT action, detail, created_at FROM {audit} ORDER BY id DESC LIMIT 25');
 $issuer = plain($site['identity']['firstName'] ?? 'Site') . ' admin';
+$email = (string) ($admin['email'] ?? '');
+$verified = (int) ($admin['email_verified_at'] ?? 0) > 0;
+$mailReady = Mailer::configured();
 ?>
 <div class="grid2 grid2--wide">
   <div class="stack">
+    <section class="card stack">
+      <h2><?= F::icon('mail') ?> Email <?= $email === '' ? '' : ($verified ? '<em class="pill pill--muted">confirmed</em>' : '<em class="pill">not confirmed</em>') ?></h2>
+      <p class="muted">You sign in with <b><?= e($email !== '' ? $email : (string) $admin['username']) ?></b>. If you ever forget your password, the reset link is sent here.</p>
+<?php if (!$mailReady): ?>
+      <p class="alert alert--info"><?= F::icon('warn') ?> This site can’t send email yet, so “Forgot password?” can’t help you. <a href="?p=email">Set up email sending</a> — it takes two minutes with Gmail.</p>
+<?php elseif ($email !== '' && !$verified): ?>
+      <form method="post" class="row"><?= Auth::csrfField() ?><input type="hidden" name="action" value="account.verify"><button class="btn btn--soft" type="submit"><?= F::icon('send') ?> Send me a confirmation link</button></form>
+<?php endif; ?>
+      <form method="post" class="stack" autocomplete="off">
+        <?= Auth::csrfField() ?>
+        <input type="hidden" name="action" value="account.email">
+        <?php F::$scope = 'em'; ?>
+        <div class="grid2">
+          <?= F::text('email', 'New email', '', ['type' => 'email', 'required' => true, 'autocomplete' => 'email']) ?>
+          <?= F::text('current', 'Current password', '', ['type' => 'password', 'required' => true, 'autocomplete' => 'current-password']) ?>
+        </div>
+        <?php F::$scope = ''; ?>
+        <div class="row"><button class="btn btn--ghost" type="submit"><?= F::icon('edit') ?> Change email</button></div>
+        <p class="fld__help"><?= $mailReady ? 'We’ll send a link to the new address; it takes over once you open it.' : 'Changes right away (no confirmation until email sending is set up).' ?></p>
+      </form>
+    </section>
+
     <form method="post" class="card stack" autocomplete="off">
       <?= Auth::csrfField() ?>
       <input type="hidden" name="action" value="account.password">
@@ -37,7 +62,7 @@ $issuer = plain($site['identity']['firstName'] ?? 'Site') . ' admin';
         <li>Scan this code (or type the key below).</li>
       </ol>
       <div class="totp">
-        <div class="totp__qr" data-qr="<?= e(Totp::uri($secret, (string) $admin['username'], $issuer)) ?>"></div>
+        <div class="totp__qr" data-qr="<?= e(Totp::uri($secret, $email !== '' ? $email : (string) $admin['username'], $issuer)) ?>"></div>
         <code class="totp__key"><?= e(trim(chunk_split($secret, 4, ' '))) ?></code>
       </div>
       <form method="post" class="stack" autocomplete="off">

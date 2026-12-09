@@ -7,8 +7,8 @@
  */
 defined('YD') || exit;
 
-const YD_VERSION = '2.0.0';
-const YD_SCHEMA  = 1;
+const YD_VERSION = '2.1.0';
+const YD_SCHEMA  = 2;
 
 define('YD_ROOT', dirname(__DIR__));      // htdocs/
 define('YD_APP', __DIR__);                // htdocs/app
@@ -35,7 +35,8 @@ $GLOBALS['yd_config'] = (static function (): array {
     $env = [
         'YD_DB_DRIVER' => 'db.driver', 'YD_DB_PATH' => 'db.path', 'YD_DB_HOST' => 'db.host',
         'YD_DB_NAME' => 'db.name', 'YD_DB_USER' => 'db.user', 'YD_DB_PASS' => 'db.pass',
-        'YD_SITE_URL' => 'site_url', 'YD_DEBUG' => 'debug',
+        'YD_SITE_URL' => 'site_url', 'YD_DEBUG' => 'debug', 'YD_ADMIN_EMAIL' => 'admin_email',
+        'YD_MAIL_DRIVER' => 'mail.driver', 'YD_MAIL_CAFILE' => 'mail.cafile',
     ];
     foreach ($env as $var => $path) {
         $value = getenv($var);

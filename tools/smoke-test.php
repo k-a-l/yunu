@@ -44,7 +44,8 @@ $serve = static function (int $port, array $env) use ($docroot) {
 };
 // The site on a throwaway SQLite database, and the same files as a fresh InfinityFree
 // account sees them before the database exists (MySQL with no host or password).
-$proc = $serve($port, ['YD_DB_DRIVER' => 'sqlite', 'YD_DB_PATH' => $db, 'YD_SITE_URL' => $base, 'YD_DEBUG' => '0']);
+$owner = 'owner@example.com';
+$proc = $serve($port, ['YD_DB_DRIVER' => 'sqlite', 'YD_DB_PATH' => $db, 'YD_SITE_URL' => $base, 'YD_DEBUG' => '0', 'YD_ADMIN_EMAIL' => $owner, 'YD_MAIL_DRIVER' => 'log']);
 $noDbBase = 'http://127.0.0.1:' . ($port + 1000);
 $noDb = $serve($port + 1000, ['YD_DB_DRIVER' => 'mysql', 'YD_SITE_URL' => $noDbBase, 'YD_DEBUG' => '0']);
 register_shutdown_function(static function () use ($proc, $noDb, $db, $docroot) {
@@ -110,7 +111,11 @@ echo "Public site\n";
 $check($s === 200 && str_contains($html, 'data-template="blossom"'), 'home page renders (Blossom)');
 $check($clean($html), 'home page has no PHP warnings');
 file_put_contents("$out/blossom.html", $html);
-foreach (['ethereal', 'diary', 'noir', 'editorial'] as $mood) {
+preg_match_all("/^        '([a-z]+)' => \\[\\s*\n\\s*'label'/m", (string) file_get_contents("$docroot/app/lib/Theme.php"), $tm);
+$moods = array_values(array_diff($tm[1], ['blossom']));
+$check(count($moods) >= 8 && in_array('natural', $moods, true) && in_array('minimal', $moods, true), 'every mood in Theme::TEMPLATES is listed (' . (count($moods) + 1) . ')');
+foreach ($moods as $mood) {
+    $check(is_file("$docroot/app/templates/$mood/template.php") && is_file("$docroot/assets/themes/$mood/style.css"), "mood “{$mood}” has a template and a stylesheet");
     [$s, , $html] = $http('GET', '/?mood=' . $mood);
     $check($s === 200 && str_contains($html, 'data-template="' . $mood . '"') && $clean($html), "mood “{$mood}” renders");
     file_put_contents("$out/$mood.html", $html);
@@ -138,17 +143,97 @@ $check($s === 200 && $token !== '', 'note form token');
 $check($s === 409, 'companion proxy refuses when no key is configured');
 
 echo "Dashboard\n";
+$csrfOf = static function (string $html): string {
+    preg_match('/name="_csrf" value="([a-f0-9]+)"/', $html, $m);
+    return $m[1] ?? '';
+};
+$mailLog = static fn (): string => (string) @file_get_contents("$docroot/storage/logs/mail.log");
+$pw = 'a lovely long password';
 [$s, , $html] = $http('GET', '/super-admin/');
-$check($s === 200 && str_contains($html, 'name="action" value="setup"'), 'first-run setup page');
-preg_match('/name="_csrf" value="([a-f0-9]+)"/', $html, $m);
-[$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $m[1] ?? '', 'action' => 'setup', 'username' => 'smoketest', 'password' => 'a lovely long password', 'confirm' => 'a lovely long password']);
-$check($s === 303 && str_contains($headers, 'p=dashboard'), 'admin account created and signed in');
-foreach (['dashboard', 'content', 'photos', 'socials', 'design', 'companion', 'protection', 'seo', 'notes', 'account', 'system'] as $page) {
+$check($s === 200 && str_contains($html, 'name="action" value="setup"') && str_contains($html, 'name="email"') && !str_contains($html, 'owner_key'), 'first-run setup asks for email + password (no database password)');
+[$s, , $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'setup', 'email' => 'someone@else.example', 'password' => $pw, 'confirm' => $pw]);
+$check($s === 200 && str_contains($html, 'not the owner email'), 'setup refuses an email that is not ADMIN_EMAIL');
+[$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'setup', 'email' => 'Owner@Example.com', 'password' => $pw, 'confirm' => $pw]);
+$check($s === 303 && str_contains($headers, 'p=dashboard'), 'owner account created with email and signed in');
+foreach (['dashboard', 'content', 'photos', 'socials', 'design', 'companion', 'protection', 'seo', 'notes', 'account', 'email', 'system'] as $page) {
     [$s, , $html] = $http('GET', '/super-admin/?p=' . $page);
     $check($s === 200 && $clean($html) && str_contains($html, 'class="main"'), "dashboard page: $page");
+    if ($page === 'email' || $page === 'account') {
+        file_put_contents("$out/admin-$page.html", $html);
+    }
 }
 [$s] = $http('POST', '/super-admin/api.php?action=photo.reorder', [], ['X-CSRF-Token: wrong']);
 $check($s === 403, 'dashboard API rejects a bad CSRF token');
+
+echo "Theme schedule\n";
+[, , $html] = $http('GET', '/super-admin/?p=design');
+$check(str_contains($html, 'id="schedule"') && str_contains($html, 'Showing right now'), 'design page shows the schedule and the current theme');
+[$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'schedule.save',
+    'rules' => [['template' => 'noir', 'label' => 'Always night', 'enabled' => '1'], ['template' => 'diary', 'enabled' => '1', 'days' => ['1', '2', '3', '4', '5', '6', '7']], ['template' => '']]]);
+$check($s === 303 && str_contains($headers, 'p=design'), 'schedule saved');
+[, , $html] = $http('GET', '/');
+$check(str_contains($html, 'data-template="noir"'), 'a matching rule switches the public theme (over a saved visitor pick)');
+[, , $html] = $http('GET', '/?mood=diary');
+$check(str_contains($html, 'data-template="diary"'), 'a visitor’s explicit pick still wins on that visit');
+[, , $html] = $http('GET', '/super-admin/?p=design');
+$check(str_contains($html, 'Always night') && str_contains($html, '— scheduled'), 'dashboard shows which rule is active');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'schedule.save', 'move' => '1:up',
+    'rules' => [['template' => 'noir', 'label' => 'Always night', 'enabled' => '1'], ['template' => 'diary', 'enabled' => '1']]]);
+[, , $html] = $http('GET', '/');
+$check(str_contains($html, 'data-template="diary"'), 'moving a rule up changes which one wins');
+[, , $html] = $http('GET', '/super-admin/?p=design');
+file_put_contents("$out/admin-design.html", $html);
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'schedule.save', 'rules' => [['template' => 'noir', 'remove' => '1'], ['template' => 'diary', 'remove' => '1']]]);
+[, , $html] = $http('GET', '/super-admin/?p=design');
+$check(!str_contains($html, '— scheduled') && !str_contains($html, 'Always night'), 'removing rules clears the schedule');
+
+echo "Sign-in and password reset\n";
+[, , $html] = $http('GET', '/super-admin/?p=account');
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'logout']);
+[$s, , $html] = $http('GET', '/super-admin/');
+$check(str_contains($html, 'value="login"') && str_contains($html, 'name="email"') && str_contains($html, 'inputmode="email"') && str_contains($html, '?p=forgot'), 'sign-in asks for email and offers “Forgot your password?”');
+file_put_contents("$out/admin-login.html", $html);
+[$s, , $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'login', 'email' => $owner, 'password' => 'not the password']);
+$check($s === 200 && str_contains($html, 'Email or password is not right'), 'wrong password refused');
+[, , $html] = $http('GET', '/super-admin/?p=forgot');
+file_put_contents("$out/admin-forgot.html", $html);
+[$s, , $html] = $http('POST', '/super-admin/?p=forgot', ['_csrf' => $csrfOf($html), 'action' => 'forgot', 'email' => 'nobody@example.com']);
+$check($s === 200 && str_contains($html, 'reset link is on its way') && !str_contains($mailLog(), 'nobody@example.com'), 'unknown email gets the same answer and no email');
+[, , $html] = $http('GET', '/super-admin/?p=forgot');
+[$s, , $html] = $http('POST', '/super-admin/?p=forgot', ['_csrf' => $csrfOf($html), 'action' => 'forgot', 'email' => $owner]);
+preg_match_all('#\?p=reset&token=([A-Za-z0-9_-]+)#', $mailLog(), $mm);
+$resetToken = (string) (end($mm[1]) ?: '');
+$check($s === 200 && $resetToken !== '' && str_contains($mailLog(), 'To: ' . $owner), 'reset link emailed to the owner');
+[$s, , $html] = $http('GET', '/super-admin/?p=reset&token=' . $resetToken);
+$check($s === 200 && str_contains($html, 'Choose a new password'), 'reset link opens the new-password form');
+file_put_contents("$out/admin-reset.html", $html);
+$pw2 = 'an even lovelier password';
+[$s, $headers] = $http('POST', '/super-admin/?p=reset', ['_csrf' => $csrfOf($html), 'action' => 'reset', 'token' => $resetToken, 'password' => $pw2, 'confirm' => $pw2]);
+$check($s === 303 && str_contains($headers, 'p=signin'), 'new password saved from the link');
+[, , $html] = $http('GET', '/super-admin/?p=reset&token=' . $resetToken);
+$check(str_contains($html, 'expired'), 'a reset link works only once');
+[, , $html] = $http('GET', '/super-admin/');
+[$s, , $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'login', 'email' => $owner, 'password' => $pw]);
+$check(str_contains($html, 'Email or password is not right'), 'old password stops working');
+[$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'login', 'email' => strtoupper($owner), 'password' => $pw2]);
+$check($s === 303 && str_contains($headers, 'p=dashboard'), 'sign in with email (any case) + the new password');
+[, , $html] = $http('GET', '/super-admin/?p=account');
+[$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'account.email', 'email' => 'new@example.com', 'current' => $pw2]);
+preg_match_all('#\?p=verify&token=([A-Za-z0-9_-]+)#', $mailLog(), $mm);
+$verifyToken = (string) (end($mm[1]) ?: '');
+$check($s === 303 && $verifyToken !== '' && str_contains($mailLog(), 'To: new@example.com'), 'changing email sends a confirmation link to the new address');
+[$s, $headers] = $http('GET', '/super-admin/?p=verify&token=' . $verifyToken);
+[, , $html] = $http('GET', '/super-admin/?p=account');
+$check($s === 303 && str_contains($html, 'new@example.com') && str_contains($html, 'confirmed'), 'the link confirms and switches the sign-in email');
+// An account made before email sign-in existed (no email yet) still signs in with its username.
+$pdo = new PDO('sqlite:' . $db);
+$pdo->exec("UPDATE yd_admins SET email = '', email_verified_at = 0, username = 'yuneesha'");
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'logout']);
+[, , $html] = $http('GET', '/super-admin/');
+[$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'login', 'email' => 'Yuneesha', 'password' => $pw2]);
+[, , $html] = $http('GET', '/super-admin/?p=account');
+$check($s === 303 && str_contains($headers, 'p=dashboard') && str_contains($html, 'value="account.email"'), 'an older account without an email signs in with its username and can add an email');
+$pdo = null;
 
 echo $failures === 0 ? "\nAll smoke tests passed.\n" : "\n$failures smoke test(s) failed.\n";
 exit($failures === 0 ? 0 : 1);

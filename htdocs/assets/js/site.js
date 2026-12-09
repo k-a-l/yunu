@@ -1,7 +1,7 @@
 /**
  * site.js — shared behaviour for every mood (vanilla ES module, no libraries).
  * Gallery filters + lightbox, QR codes, copy protection, notes, the mood picker,
- * cute effects and the dashboard's live preview. Mochi lives in buddy.js.
+ * cute effects and the dashboard's live preview. The chatbot lives in buddy.js.
  */
 const DATA = (() => {
   try { return JSON.parse(document.getElementById('yd-data')?.textContent || '{}'); } catch { return {}; }
@@ -542,6 +542,54 @@ function hearts() {
   });
 }
 
+function leaves() {
+  const { ctx } = makeCanvas(5);
+  const colors = [cssColor('--accent', '#4e7b54'), cssColor('--accent-2', '#c67b4e'), '#8aa874', '#b9c79a'];
+  const count = calm ? 6 : (innerWidth < 700 ? 8 : 14);
+  const L = Array.from({ length: count }, () => spawn(true));
+  function spawn(initial) {
+    return { x: Math.random() * innerWidth, y: initial ? Math.random() * innerHeight : -30, s: 7 + Math.random() * 9, vy: 0.22 + Math.random() * 0.4,
+      sway: Math.random() * Math.PI * 2, swing: 0.5 + Math.random() * 0.8, rot: Math.random() * Math.PI * 2, vr: (Math.random() - 0.5) * 0.015,
+      c: colors[Math.floor(Math.random() * colors.length)], a: 0.3 + Math.random() * 0.35 };
+  }
+  loop((dt) => {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    L.forEach((p, i) => {
+      p.sway += 0.01 * dt / 16; p.y += p.vy * dt / 16; p.x += Math.sin(p.sway) * p.swing; p.rot += p.vr * dt / 16 + Math.cos(p.sway) * 0.004;
+      if (p.y > innerHeight + 30) L[i] = spawn(false);
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.globalAlpha = p.a; ctx.fillStyle = p.c;
+      ctx.beginPath(); ctx.moveTo(0, -p.s); ctx.quadraticCurveTo(p.s * 0.8, 0, 0, p.s); ctx.quadraticCurveTo(-p.s * 0.8, 0, 0, -p.s); ctx.fill();
+      ctx.globalAlpha = p.a * 0.7; ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(0, -p.s * 0.8); ctx.lineTo(0, p.s * 0.85); ctx.stroke();
+      ctx.restore();
+    });
+  });
+}
+
+/* Festive: flames flicker (CSS, via .fx-diyas) and warm embers drift upwards. */
+function embers() {
+  root.classList.add('fx-diyas');
+  const { ctx } = makeCanvas(4);
+  const colors = ['#ffd166', '#ffb347', cssColor('--accent', '#e35d0a')];
+  const count = calm ? 10 : (innerWidth < 700 ? 14 : 26);
+  const E = Array.from({ length: count }, () => spawn(true));
+  function spawn(initial) {
+    return { x: Math.random() * innerWidth, y: initial ? Math.random() * innerHeight : innerHeight + 10, r: 0.8 + Math.random() * 1.7,
+      vy: 0.25 + Math.random() * 0.5, sway: Math.random() * Math.PI * 2, c: colors[Math.floor(Math.random() * colors.length)] };
+  }
+  loop((dt, t) => {
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    E.forEach((p, i) => {
+      p.sway += 0.02 * dt / 16; p.y -= p.vy * dt / 16; p.x += Math.sin(p.sway) * 0.35;
+      if (p.y < -10) E[i] = spawn(false);
+      ctx.globalAlpha = Math.max(0, 0.45 + 0.4 * Math.sin(t / 300 + p.sway * 3)) * Math.min(1, p.y / (innerHeight * 0.25));
+      ctx.fillStyle = p.c; ctx.shadowColor = p.c; ctx.shadowBlur = 8;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.shadowBlur = 0;
+  });
+}
+
 function spotlight() {
   if (!finePointer) return;
   addEventListener('pointermove', (e) => {
@@ -558,6 +606,9 @@ function initEffects() {
   if (fx.has('hearts')) hearts();
   if (fx.has('spotlight')) spotlight();
   if (fx.has('grain')) root.classList.add('has-grain');
+  if (fx.has('leaves')) leaves();
+  if (fx.has('diyas')) embers();
+  if (fx.has('sunrays')) root.classList.add('fx-sunrays');
 }
 
 /* ------------------------------------------------- dashboard live preview */
@@ -597,7 +648,7 @@ async function initBuddy() {
   try {
     const mod = await import(DATA.assets?.buddy || './buddy.js');
     mod.mountBuddy(host, DATA, { toast, $, $$, esc, icon, burst, reduced });
-  } catch (err) { console.warn('Mochi could not load', err); host.remove(); }
+  } catch (err) { console.warn('The chatbot could not load', err); host.remove(); }
 }
 
 window.YD = { data: DATA, toast, burst, lightbox, qrSvg, copyText, reduced, calm };

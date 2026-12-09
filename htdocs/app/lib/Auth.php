@@ -1,6 +1,7 @@
 <?php
 /**
- * Admin authentication: sessions, throttled logins, optional TOTP 2FA, CSRF tokens.
+ * Admin authentication: email + password sign-in, throttled logins, optional TOTP 2FA,
+ * one-time email links (password reset, email confirmation) and CSRF tokens.
  */
 defined('YD') || exit;
 
@@ -41,6 +42,42 @@ final class Auth
         return (int) Db::value('SELECT COUNT(*) FROM {admins}') > 0;
     }
 
+    /** Lower-case, trimmed, valid email address — or ''. */
+    public static function normalizeEmail($value): string
+    {
+        $email = strtolower(trim((string) $value));
+        return strlen($email) <= 190 && filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : '';
+    }
+
+    /** Emails allowed to create the first account (config admin_email, comma-separated). */
+    public static function ownerEmails(): array
+    {
+        $out = [];
+        foreach (explode(',', (string) config('admin_email', '')) as $email) {
+            $email = self::normalizeEmail($email);
+            if ($email !== '') {
+                $out[] = $email;
+            }
+        }
+        return array_values(array_unique($out));
+    }
+
+    /** Throttle key for a sign-in name: hashed, so the attempts log never stores addresses. */
+    public static function throttleKey(string $login): string
+    {
+        return 'e:' . substr(hash('sha256', strtolower(trim($login))), 0, 32);
+    }
+
+    /** The admin with this email (or, for accounts made before emails existed, this username). */
+    public static function findByEmail(string $login): ?array
+    {
+        $login = strtolower(trim($login));
+        if ($login === '') {
+            return null;
+        }
+        return Db::one("SELECT * FROM {admins} WHERE email = ? OR (email = '' AND username = ?) ORDER BY id ASC LIMIT 1", [$login, mb_substr($login, 0, 60)]);
+    }
+
     /** The signed-in admin, or null. Enforces idle/absolute timeouts and "log out everywhere". */
     public static function user(): ?array
     {
@@ -57,7 +94,7 @@ final class Auth
             self::logout();
             return null;
         }
-        $row = Db::one('SELECT id, username, totp_enabled, session_epoch, last_login_at, created_at FROM {admins} WHERE id = ?', [$id]);
+        $row = Db::one('SELECT id, username, email, email_verified_at, totp_enabled, session_epoch, last_login_at, created_at FROM {admins} WHERE id = ?', [$id]);
         if ($row === null || (int) $row['session_epoch'] !== (int) ($_SESSION['epoch'] ?? -1)) {
             self::logout();
             return null;
@@ -78,13 +115,14 @@ final class Auth
             : password_hash($password, PASSWORD_DEFAULT);
     }
 
-    public static function passwordProblem(string $password, string $username = ''): ?string
+    public static function passwordProblem(string $password, string $email = ''): ?string
     {
         if (mb_strlen($password) < 10) {
             return 'Use at least 10 characters.';
         }
-        if ($username !== '' && stripos($password, $username) !== false) {
-            return 'The password should not contain the username.';
+        $name = strtolower((string) strstr($email . '@', '@', true));
+        if (strlen($name) >= 3 && stripos($password, $name) !== false) {
+            return 'The password should not contain the name part of your email.';
         }
         if (preg_match('/^(.)\1+$/', $password) || in_array(strtolower($password), ['password123', '1234567890', 'qwertyuiop', 'iloveyou123'], true)) {
             return 'That password is too easy to guess.';
@@ -92,10 +130,12 @@ final class Auth
         return null;
     }
 
-    public static function createAdmin(string $username, string $password): int
+    public static function createAdmin(string $email, string $password): int
     {
         return Db::insert('admins', [
-            'username' => $username,
+            'username' => mb_substr($email, 0, 60),
+            'email' => $email,
+            'email_verified_at' => 0,
             'pass_hash' => self::hash($password),
             'session_epoch' => 1,
             'created_at' => time(),
@@ -135,12 +175,12 @@ final class Auth
     }
 
     /**
-     * Check a username + password. Returns the admin row on success, null on failure.
-     * Always runs password_verify so timing does not reveal valid usernames.
+     * Check an email + password. Returns the admin row on success, null on failure.
+     * Always runs password_verify so timing does not reveal which emails exist.
      */
-    public static function verifyPassword(string $username, string $password): ?array
+    public static function verifyPassword(string $login, string $password): ?array
     {
-        $row = Db::one('SELECT * FROM {admins} WHERE username = ?', [$username]);
+        $row = self::findByEmail($login);
         $hash = $row['pass_hash'] ?? '$2y$10$abcdefghijklmnopqrstuuJtVxF1vQ2bqG0Jb1l8o2Pz5H7a8qKS6';
         $ok = password_verify($password, $hash) && $row !== null;
         if ($ok && password_needs_rehash($hash, defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT)) {
@@ -203,11 +243,50 @@ final class Auth
         return $expected !== '' && is_string($token) && hash_equals($expected, $token);
     }
 
-    public static function audit(string $action, string $detail = ''): void
+    /* ------------------------------------------------------------ one-time links */
+
+    /** Creates a one-time link token (only its hash is stored) and returns the raw token. */
+    public static function issueToken(int $adminId, string $purpose, int $ttl, string $data = ''): string
+    {
+        $raw = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        // A new link replaces older unused ones of the same kind; long-dead rows are tidied up.
+        Db::query('DELETE FROM {tokens} WHERE (admin_id = ? AND purpose = ? AND used_at = 0) OR expires_at < ?', [$adminId, $purpose, time() - 86400 * 7]);
+        Db::insert('tokens', [
+            'admin_id' => $adminId,
+            'purpose' => $purpose,
+            'token_hash' => hash('sha256', $raw),
+            'data' => mb_substr($data, 0, 190),
+            'expires_at' => time() + $ttl,
+            'used_at' => 0,
+            'created_at' => time(),
+        ]);
+        return $raw;
+    }
+
+    /** The token row when the link is valid (right purpose, unused, not expired), else null. */
+    public static function peekToken(string $raw, string $purpose): ?array
+    {
+        if (!preg_match('/^[A-Za-z0-9_-]{30,100}$/', $raw)) {
+            return null;
+        }
+        $row = Db::one('SELECT * FROM {tokens} WHERE token_hash = ?', [hash('sha256', $raw)]);
+        if ($row === null || $row['purpose'] !== $purpose || (int) $row['used_at'] !== 0 || (int) $row['expires_at'] < time()) {
+            return null;
+        }
+        return $row;
+    }
+
+    /** Marks a token used. False when another request used it first. */
+    public static function consumeToken(array $row): bool
+    {
+        return Db::update('tokens', ['used_at' => time()], 'id = :id AND used_at = 0', ['id' => (int) $row['id']]) === 1;
+    }
+
+    public static function audit(string $action, string $detail = '', ?int $adminId = null): void
     {
         try {
             Db::insert('audit', [
-                'admin_id' => (int) (self::$user['id'] ?? ($_SESSION['admin_id'] ?? 0)),
+                'admin_id' => $adminId ?? (int) (self::$user['id'] ?? ($_SESSION['admin_id'] ?? 0)),
                 'action' => mb_substr($action, 0, 60),
                 'detail' => mb_substr($detail, 0, 500),
                 'ip_hash' => substr(Http::ipHash(), 0, 64),

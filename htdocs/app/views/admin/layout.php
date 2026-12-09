@@ -1,7 +1,7 @@
 <?php
 /** Dashboard shell. Expects $page, $user, $flash, $site, $settings, $unread. */
 defined('YD') || exit;
-$title = Admin::NAV[$page][0];
+$title = Admin::navLabel($page, $site);
 include __DIR__ . '/_head.php';
 ?>
 <body class="adm" data-page="<?= e($page) ?>" data-csrf="<?= e(Auth::csrf()) ?>">
@@ -15,7 +15,7 @@ include __DIR__ . '/_head.php';
   </a>
   <nav class="side__nav" aria-label="Dashboard">
 <?php foreach (Admin::NAV as $key => [$label, $ic]): ?>
-    <a href="/super-admin/?p=<?= e($key) ?>"<?= $key === $page ? ' aria-current="page"' : '' ?>><?= F::icon($ic) ?><span><?= e($label) ?></span><?php if ($key === 'notes' && $unread > 0): ?><em class="pill"><?= $unread ?></em><?php endif; ?></a>
+    <a href="/super-admin/?p=<?= e($key) ?>"<?= $key === $page ? ' aria-current="page"' : '' ?>><?= F::icon($ic) ?><span><?= e(Admin::navLabel($key, $site)) ?></span><?php if ($key === 'notes' && $unread > 0): ?><em class="pill"><?= $unread ?></em><?php endif; ?></a>
 <?php endforeach; ?>
   </nav>
   <div class="side__foot">
@@ -27,7 +27,7 @@ include __DIR__ . '/_head.php';
   <header class="top">
     <button class="top__menu" type="button" aria-controls="side" aria-expanded="false" data-menu><?= Tpl::icon('menu') ?><span class="sr-only">Menu</span></button>
     <h1 class="top__title"><?= F::icon(Admin::NAV[$page][1]) ?> <?= e($title) ?></h1>
-    <span class="top__user"><?= F::icon('user') ?> <?= e($user['username']) ?></span>
+    <span class="top__user"><?= F::icon('user') ?> <?= e(($user['email'] ?? '') !== '' ? $user['email'] : $user['username']) ?></span>
   </header>
 <?php if ($flash && ($flash['msg'] ?? '') !== ''): ?>
   <div class="flash flash--<?= e($flash['type']) ?>" role="status" data-flash><?= F::icon($flash['type'] === 'error' ? 'warn' : 'check') ?> <span><?= e($flash['msg']) ?></span><button type="button" aria-label="Dismiss" data-dismiss>×</button></div>

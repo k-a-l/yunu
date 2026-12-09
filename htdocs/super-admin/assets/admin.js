@@ -271,7 +271,7 @@ if (design) {
   }));
 }
 
-/* ------------------------------------------------------------ Mochi */
+/* ------------------------------------------------------------ chatbot */
 $$('[data-key-test]').forEach((btn) => btn.addEventListener('click', async () => {
   const out = $(`[data-key-out="${btn.dataset.keyTest}"]`);
   out.className = 'keys__out';
@@ -289,7 +289,7 @@ $$('[data-key-test]').forEach((btn) => btn.addEventListener('click', async () =>
 $('[data-voice-test]')?.addEventListener('click', () => {
   if (!('speechSynthesis' in window)) { alert('This browser has no speech voices.'); return; }
   const form = document.querySelector('[data-voice-test]').closest('form');
-  const name = form.elements.name?.value || 'Mochi';
+  const name = form.elements.name?.value || 'Yunu';
   const u = new SpeechSynthesisUtterance(`Hi! I'm ${name}. It's so nice to meet you!`);
   u.pitch = parseFloat(form.elements.voice_pitch?.value || '1.25');
   u.rate = parseFloat(form.elements.voice_rate?.value || '1');
@@ -300,3 +300,13 @@ $('[data-voice-test]')?.addEventListener('click', () => {
   speechSynthesis.cancel();
   speechSynthesis.speak(u);
 });
+
+/* ------------------------------------------------------------ email presets */
+$$('[data-mail-preset]').forEach((b) => b.addEventListener('click', () => {
+  const f = b.closest('form');
+  if (!f) return;
+  f.elements.host.value = b.dataset.mailPreset;
+  f.elements.port.value = '587';
+  f.elements.secure.value = 'tls';
+  f.elements.username.focus();
+}));

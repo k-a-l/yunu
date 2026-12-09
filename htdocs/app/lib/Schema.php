@@ -115,4 +115,21 @@ final class Schema
             'CREATE INDEX {audit}_created ON {audit} (created_at)',
         ]);
     }
+
+    /** v2: sign in with email; one-time links for password resets and email checks. */
+    private static function migrate2(): void
+    {
+        $id = self::id();
+        $o = self::opts();
+        self::run([
+            "ALTER TABLE {admins} ADD COLUMN email VARCHAR(190) NOT NULL DEFAULT ''",
+            'ALTER TABLE {admins} ADD COLUMN email_verified_at INT NOT NULL DEFAULT 0',
+            "CREATE TABLE IF NOT EXISTS {tokens} (
+                id $id, admin_id INT NOT NULL DEFAULT 0, purpose VARCHAR(20) NOT NULL, token_hash CHAR(64) NOT NULL,
+                data VARCHAR(190) NOT NULL DEFAULT '', expires_at INT NOT NULL DEFAULT 0, used_at INT NOT NULL DEFAULT 0,
+                created_at INT NOT NULL DEFAULT 0
+            )$o",
+            'CREATE UNIQUE INDEX {tokens}_hash ON {tokens} (token_hash)',
+        ]);
+    }
 }

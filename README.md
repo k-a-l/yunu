@@ -1,18 +1,20 @@
 # yunu
 
-The personal site of **Yuneesha (Yunisha) Dhungana**, built in PHP and MySQL for InfinityFree. Everything on it can be edited from a private dashboard at **`/super-admin`**: the words, photos, colours, shapes, fonts and the mood. It also has a talking companion bot called Mochi.
+The personal site of **Yuneesha (Yunisha) Dhungana**, built in PHP and MySQL for InfinityFree. Everything on it can be edited from a private dashboard at **`/super-admin`**: the words, photos, colours, shapes, fonts and the mood. It also has a talking chatbot, called **Yunu** by default (you can rename it in the dashboard).
 
 [![Deploy to InfinityFree](https://github.com/k-a-l/yunu/actions/workflows/deploy.yml/badge.svg)](https://github.com/k-a-l/yunu/actions/workflows/deploy.yml)
 
-- **5 moods.** Blossom (cute, the default), Ethereal (the original 3D edition), Diary, Noir and Editorial. Each shows the same content in its own layout, and visitors can switch between them.
+- **9 moods.** Blossom (cute, the default), Ethereal (the original 3D edition), Diary, Noir, Editorial, Natural, Festive (marigolds and diyos for Tihar and Dashain), Golden Hour and Minimal. Each shows the same content in its own layout, and visitors can switch between them.
+- **Default theme and schedule.** Pick the theme everyone sees, or let themes switch by themselves on dates (every year if you like), at times of day or on weekdays: Festive for Tihar, Golden Hour in the evenings, and so on.
 - **Theme engine.** Palettes or your own six colours, corner roundness, photo frames (arch, circle, blob, heart and more), font pairings and effects, with a live preview.
 - **Photos.** Upload any size from a phone or laptop. Each upload is shrunk on the device, then the server fixes the rotation and removes location data. It also makes 480, 960 and 1600 px JPEG and WebP copies, a blurred placeholder and an optional watermark.
 - **Copy protection.** Right-click, drag, long-press and Ctrl+S are blocked. There's an invisible shield over each photo, photos are hidden when printing, and hotlinking from other sites is refused. These are all switchable. No website can block screenshots.
-- **Mochi.** An original strawberry-mochi mascot that talks (Web Speech) and listens (microphone). It answers from the site's own facts:
+- **Yunu, the chatbot.** An original strawberry-mochi mascot that talks (Web Speech) and listens (microphone). Its name is set in the dashboard. It answers from the site's own facts:
   - free with no key, through Pollinations;
   - or with any OpenAI-compatible API key, which is stored **encrypted in the database** and used only by the server;
   - with a built-in offline brain if both fail.
-- **Notes.** Visitors can leave a "little note" (InfinityFree has no email), which you read in the dashboard inbox.
+- **Notes.** Visitors can leave a "little note", which you read in the dashboard inbox.
+- **Email sign-in.** You sign in with your email and password (plus optional two-factor). "Forgot your password?" emails a one-time link, and email addresses are confirmed by link. Mail goes out through an SMTP account you add in the dashboard, such as Gmail with an App Password, because InfinityFree blocks PHP's own mail.
 - **Generated files.** `robots.txt` (AI crawlers blocked if you choose), `sitemap.xml`, `site.webmanifest` and `/.well-known/security.txt` are all built automatically.
 
 The full brief is in [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md).
@@ -23,7 +25,7 @@ The full brief is in [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md).
 htdocs/                    → uploaded to the account's web folder (/htdocs/ or /<domain>/htdocs/)
   index.php                public site (renders the active mood from a cache)
   super-admin/             the dashboard (+ api.php for uploads and the live preview)
-  api/                     companion.php (Mochi with a key) · note.php (visitor notes)
+  api/                     companion.php (the chatbot with a key) · note.php (visitor notes)
   app/                     PHP library, templates, seed content (blocked from the web)
   assets/                  shared CSS/JS, mood styles, fonts, icons
   media/seed/              the original photos in every size · media/uploads/ new uploads
@@ -38,14 +40,20 @@ database/yunudb.sql        the same tables + starting content, for a phpMyAdmin 
 1. **Create the database.** In the InfinityFree control panel (account `if0_38007276`), go to **MySQL Databases** and create `yunudb`. Its full name becomes `if0_38007276_yunudb`. The same page shows the **MySQL hostname**, like `sql123.infinityfree.com`. The site creates its tables by itself on the first visit; to set them up yourself instead, import `database/yunudb.sql` with phpMyAdmin.
 2. **Add the secret and the hostname.** In GitHub, open **Settings → Secrets and variables → Actions**:
    - **Secrets** tab: `FTP_PASSWORD` = your InfinityFree account password. InfinityFree uses the same password for FTP and MySQL.
+   - **Secrets** tab: `ADMIN_EMAIL` = the email that will own the dashboard. Only this address can create the dashboard account, so nobody else can claim it first.
    - **Variables** tab: `DB_HOST` = the MySQL hostname from step 1.
    ```bash
    gh secret set FTP_PASSWORD --repo k-a-l/yunu
+   gh secret set ADMIN_EMAIL --repo k-a-l/yunu      # type the owner email when asked
    gh variable set DB_HOST --repo k-a-l/yunu --body "sql123.infinityfree.com"   # your hostname
    ```
 3. **Deploy.** Push to `main`, or run **Actions → Deploy to InfinityFree → Run workflow**. The workflow checks everything, then signs in to FTP once to find the web folder: `/htdocs/` when the domain is the account's main domain, or `/<domain>/htdocs/` when it was added later. A wrong username or password stops the run at that point with a clear message. Then it writes `app/config.local.php` from the secret and variables on the fly (the file is never committed) and uploads over FTPS.
-4. **Claim the dashboard.** Open `https://yunishadhungana.com.np/super-admin`. On the first visit it asks for the **database password** to prove you own the site, then lets you choose your username and password.
-5. In the dashboard, open **Account & 2FA** and turn on two-factor sign-in.
+4. **Create your account.** Open `https://yunishadhungana.com.np/super-admin`. On the first visit, sign up with the `ADMIN_EMAIL` address and choose a password (10+ characters). From then on you sign in with that email and password.
+5. **Set up email** so "Forgot your password?" works. In the dashboard, open **Email**:
+   - For Gmail, first turn on 2-Step Verification for the Google account, then create an **App Password** at myaccount.google.com → Security → App passwords.
+   - Press **Gmail**, type your Gmail address as the sign-in, paste the 16-letter App Password, and save. The server is `smtp.gmail.com`, port `587`, STARTTLS (InfinityFree only allows port 587).
+   - Press **Send test email**. Keep "Send as" empty or your Gmail address; Gmail only sends as you, and the domain's SPF record says the domain itself sends no mail.
+6. In **Account & 2FA**, press **Send me a confirmation link** to confirm your email, and turn on two-factor sign-in.
 
 Optional settings (repository variables or secrets):
 
@@ -56,18 +64,34 @@ Optional settings (repository variables or secrets):
 | `FTP_PROTOCOL` | `ftps` | set `ftp` if TLS gives trouble |
 | `DB_NAME` / `DB_USER` | `<FTP_USERNAME>_yunudb` / FTP user | if yours differ |
 | `DB_PASSWORD` (secret) | = `FTP_PASSWORD` | only if MySQL uses another password |
-| `APP_KEY` (secret) | generated on the server | 32+ random characters used to encrypt API keys |
+| `APP_KEY` (secret) | generated on the server | 32+ random characters used to encrypt API keys and the email password |
+| `ADMIN_EMAIL` (secret or variable) | none | owner email; comma-separate several |
 | `SITE_URL` | `https://yunishadhungana.com.np` | canonical address |
 
 Until the database is connected, the public site still works with the built-in content, and the dashboard explains what's missing. Deploys never touch server-owned folders (uploads, cache, keys, logs).
 
-## Mochi's brain
+## Themes and the schedule
+
+Open **Themes & look**:
+
+- **Default theme.** The theme visitors see when no schedule rule applies. "Showing right now" tells you which theme is live at this moment.
+- **Customise a theme.** Each theme keeps its own palette, corner roundness, photo frame, fonts and effects. "Reset this theme" brings back its original look.
+- **Theme schedule.** Add a rule with a theme, optional dates (tick **Every year** for things like Tihar or a birthday), an optional time window (it can run past midnight, like 19:00 → 06:00) and optional weekdays. Rules are checked from the top and the first match wins; use the arrows to reorder them. Times follow Asia/Kathmandu.
+
+A visitor who picks a theme with the palette button still sees their choice on that visit.
+
+## Locked out?
+
+- **Forgot the password:** press **Forgot your password?** on the sign-in page. The link arrives at your email, works once and expires after 30 minutes. Using it signs out every other device.
+- **Email not set up, or the address is gone:** open phpMyAdmin from the InfinityFree control panel, choose the `if0_38007276_yunudb` database, open the `yd_admins` table and delete its row. Then open `/super-admin` and sign up again with the `ADMIN_EMAIL` address. Words, photos, themes, keys and notes are all kept; only the sign-in is replaced, and two-factor will need setting up again.
+
+## Yunu's brain
 
 - **Free (default).** The visitor's browser asks Pollinations' keyless endpoint directly. No account is needed.
-- **Your key.** In the dashboard, open **Mochi & API keys**, add a key and press **Test**, then choose **Your API key**. Supported: Google Gemini (AI Studio), Groq, OpenRouter (`:free` models), Cerebras, Mistral, Pollinations, LLM7, OpenAI or any OpenAI-compatible URL. Keys are encrypted with libsodium before they are stored.
+- **Your key.** In the dashboard, open **Yunu & API keys** (the menu uses the chatbot's current name), add a key and press **Test**, then choose **Your API key**. Supported: Google Gemini (AI Studio), Groq, OpenRouter (`:free` models), Cerebras, Mistral, Pollinations, LLM7, OpenAI or any OpenAI-compatible URL. Keys are encrypted with libsodium before they are stored.
 - **Offline.** Friendly answers from the site's own words, used when no AI is available.
 
-Mochi only knows what is on the site plus the "extra things" you type in. It never pretends to be Yuneesha and politely declines personal or flirty questions.
+Yunu only knows what is on the site plus the "extra things" you type in. It never pretends to be Yuneesha and politely declines personal or flirty questions. Its name, look, personality, first message and quick questions are all set on the same page; write `{name}` in the first message where the name should go.
 
 ## Cloudflare (when the domain is connected)
 
@@ -87,12 +111,12 @@ Then enable SSL (Cloudflare "Full", or InfinityFree's free certificate) and unco
 cp htdocs/app/config.local.example.php htdocs/app/config.local.php   # uses SQLite, no MySQL needed
 php -S localhost:8080 -t htdocs tools/dev-router.php
 ```
-Open http://localhost:8080, and http://localhost:8080/super-admin (no owner check on localhost).
+Open http://localhost:8080, and http://localhost:8080/super-admin (on this local SQLite preview any email can create the account, and emails are written to `htdocs/storage/logs/mail.log` when `mail.driver` is `log`).
 
 ## Checks
 
 ```bash
-php tools/smoke-test.php                        # renders every mood, checks private paths, signs in to the dashboard
+php tools/smoke-test.php                        # renders every mood, checks private paths, sign-in, password reset and the theme schedule
 npx --yes html-validate@9 smoke-output/*.html   # validates the rendered HTML
 ```
 CI runs both, plus PHP and JavaScript syntax checks, before every deploy.

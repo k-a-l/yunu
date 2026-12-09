@@ -3,9 +3,10 @@
  * Deploy helper (GitHub Actions): writes htdocs/app/config.local.php from environment
  * variables so the database password never lives in git. Values are exported with
  * var_export, so quotes or backslashes in passwords are safe.
- *   DB_PASSWORD (required) · DB_HOST · DB_NAME · DB_USER · APP_KEY · SITE_URL
+ *   DB_PASSWORD (required) · DB_HOST · DB_NAME · DB_USER · APP_KEY · SITE_URL · ADMIN_EMAIL
  * Without DB_HOST the site still deploys: it shows its built-in content and /super-admin
- * lists the remaining setup steps.
+ * lists the remaining setup steps. ADMIN_EMAIL is the owner email (or a comma-separated
+ * list): only that address may create the dashboard account.
  */
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -39,6 +40,15 @@ if ($host === '') {
     $config['db']['host'] = $host;
 }
 
+$owners = array_values(array_filter(array_map(static fn (string $x): string => strtolower(trim($x)), explode(',', $get('ADMIN_EMAIL'))), static fn (string $x): bool => $x !== ''));
+if ($owners === []) {
+    $warn('Owner email not set', 'Add the ADMIN_EMAIL secret (the email allowed to create the dashboard account) and run this workflow again. Until then /super-admin stays locked for new sign-ups. Not needed once the account exists.');
+} elseif (array_filter($owners, static fn (string $x): bool => !filter_var($x, FILTER_VALIDATE_EMAIL) || strlen($x) > 190) !== []) {
+    $warn('ADMIN_EMAIL ignored', 'ADMIN_EMAIL should be an email address, or several separated by commas.');
+} else {
+    $config['admin_email'] = implode(',', $owners);
+}
+
 if ($get('APP_KEY') !== '') {
     $config['app_key'] = $get('APP_KEY');
 }
@@ -52,8 +62,9 @@ if (file_put_contents($file, $code) === false) {
     exit(1);
 }
 printf(
-    "Wrote app/config.local.php (host %s, database %s, user %s)\n",
+    "Wrote app/config.local.php (host %s, database %s, user %s, owner email %s)\n",
     $config['db']['host'] ?? 'not set',
     $config['db']['name'] ?? 'default',
-    $config['db']['user'] ?? 'default'
+    $config['db']['user'] ?? 'default',
+    isset($config['admin_email']) ? 'set' : 'not set'
 );

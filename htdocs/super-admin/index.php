@@ -1,7 +1,8 @@
 <?php
 /**
- * /super-admin — the dashboard. First visit: prove ownership with the database password and
- * create the admin account. After that: username + password (+ optional authenticator code).
+ * /super-admin — the dashboard. First visit: create the account with the owner email (the
+ * ADMIN_EMAIL secret) and a password. After that: email + password (+ optional authenticator
+ * code). Forgotten passwords are reset with a one-time link sent by email.
  */
 define('YD', true);
 require __DIR__ . '/../app/bootstrap.php';
@@ -44,33 +45,120 @@ if ($method === 'POST' && (!Auth::verifyCsrf($_POST['_csrf'] ?? null) || !Http::
 
 /* ------------------------------------------------------------ first run */
 if (!Auth::hasAdmins()) {
+    $owners = Auth::ownerEmails();
+    $local = Db::driver() === 'sqlite' && in_array(Http::clientIp(), ['127.0.0.1', '::1'], true);
+    $locked = $owners === [] && !$local;
     $error = null;
-    if ($method === 'POST' && $action === 'setup') {
-        $username = strtolower(clean_text($_POST['username'] ?? '', 60));
+    if ($method === 'POST' && $action === 'setup' && !$locked) {
+        $email = Auth::normalizeEmail($_POST['email'] ?? '');
         $password = (string) ($_POST['password'] ?? '');
-        $ownerKey = (string) ($_POST['owner_key'] ?? '');
-        $local = Db::driver() === 'sqlite' && in_array(Http::clientIp(), ['127.0.0.1', '::1'], true);
-        $expected = (string) config('db.pass', '');
         $wait = Auth::lockedFor('setup');
         if ($wait > 0) {
             $error = 'Too many tries. Please wait ' . ceil($wait / 60) . ' minute(s).';
-        } elseif (!$local && ($expected === '' || !hash_equals($expected, $ownerKey))) {
+        } elseif ($email === '') {
+            $error = 'Please type a valid email address.';
+        } elseif ($owners !== [] && !in_array($email, $owners, true)) {
             Auth::recordAttempt('setup', false);
-            $error = 'That is not the database password for this site.';
-        } elseif (!preg_match('/^[a-z0-9._-]{3,40}$/', $username)) {
-            $error = 'Username: 3–40 letters, numbers, dots, dashes or underscores.';
+            $error = 'That is not the owner email for this site — use the address saved in the ADMIN_EMAIL secret.';
         } elseif ($password !== (string) ($_POST['confirm'] ?? '')) {
             $error = 'The passwords do not match.';
-        } elseif ($problem = Auth::passwordProblem($password, $username)) {
+        } elseif ($problem = Auth::passwordProblem($password, $email)) {
             $error = $problem;
         } else {
-            $id = Auth::createAdmin($username, $password);
+            $id = Auth::createAdmin($email, $password);
             Auth::login(Db::one('SELECT * FROM {admins} WHERE id = ?', [$id]));
-            Auth::audit('setup', $username);
-            $back('ok', 'Welcome! Your dashboard is ready. 🌸', 'dashboard');
+            Auth::audit('setup', $email);
+            $back('ok', Mailer::configured() ? 'Welcome! Your dashboard is ready. 🌸' : 'Welcome! Your dashboard is ready. 🌸 Next: set up Email so you can reset your password if you ever forget it.', Mailer::configured() ? 'dashboard' : 'email');
         }
     }
-    $view('setup', ['error' => $error, 'local' => Db::driver() === 'sqlite']);
+    $view('setup', ['error' => $error, 'locked' => $locked, 'open' => $owners === [] && $local]);
+    exit;
+}
+
+/* --------------------------------------------- one-time email links (no sign-in needed) */
+$route = (string) ($_GET['p'] ?? '');
+
+if ($route === 'verify') {
+    $raw = (string) ($_GET['token'] ?? '');
+    $row = Auth::peekToken($raw, 'verify') ?? Auth::peekToken($raw, 'email');
+    [$type, $message] = ['error', 'That link has expired or was already used. You can send a new one from Account.'];
+    if ($row !== null && Auth::consumeToken($row)) {
+        $adminId = (int) $row['admin_id'];
+        if ($row['purpose'] === 'email') {
+            $new = Auth::normalizeEmail($row['data']);
+            $taken = $new === '' ? null : Auth::findByEmail($new);
+            if ($new !== '' && ($taken === null || (int) $taken['id'] === $adminId)) {
+                Db::update('admins', ['email' => $new, 'username' => mb_substr($new, 0, 60), 'email_verified_at' => time()], 'id = :id', ['id' => $adminId]);
+                Auth::audit('email.change', 'confirmed', $adminId);
+                [$type, $message] = ['ok', 'Email changed and confirmed. Password resets will go to ' . $new . '. 💌'];
+            } else {
+                [$type, $message] = ['error', 'That email is already used by another account.'];
+            }
+        } else {
+            Db::update('admins', ['email_verified_at' => time()], 'id = :id', ['id' => $adminId]);
+            Auth::audit('email.verify', '', $adminId);
+            [$type, $message] = ['ok', 'Email confirmed — password resets will go there. 💌'];
+        }
+    }
+    $back($type, $message, Auth::check() ? 'account' : 'signin');
+}
+
+if (!Auth::check() && ($route === 'forgot' || $action === 'forgot')) {
+    $error = null;
+    $sent = false;
+    if ($method === 'POST' && $action === 'forgot') {
+        $email = Auth::normalizeEmail($_POST['email'] ?? '');
+        if (!RateLimit::hit('forgot-ip:' . Http::ipHash(), 5, 3600) || ($email !== '' && !RateLimit::hit('forgot-mail:' . $email, 3, 3600))) {
+            $error = 'Too many requests. Please wait a while and try again.';
+        } elseif ($email === '') {
+            $error = 'Please type the email you sign in with.';
+        } else {
+            $admin = Auth::findByEmail($email);
+            if ($admin !== null && Mailer::configured() && (string) $admin['email'] !== '') {
+                $raw = Auth::issueToken((int) $admin['id'], 'reset', 1800);
+                $first = plain(Store::get('identity')['firstName'] ?? 'the');
+                [$text, $html] = Mailer::linkMail(
+                    'Reset your password',
+                    'Someone (hopefully you) asked to reset the password for ' . $first . '’s dashboard. This link works once, for 30 minutes.',
+                    'Choose a new password',
+                    site_url('super-admin/?p=reset&token=' . $raw),
+                    'Didn’t ask for this? Ignore this email — your password stays the same.'
+                );
+                [$ok] = Mailer::send((string) $admin['email'], 'Reset your password — ' . $first . '’s dashboard', $text, $html);
+                Auth::audit('password.forgot', $ok ? 'link sent' : 'email failed', (int) $admin['id']);
+            }
+            $sent = true;
+        }
+    }
+    $view('forgot', ['error' => $error, 'sent' => $sent, 'mailReady' => Mailer::configured()]);
+    exit;
+}
+
+if ($route === 'reset' || $action === 'reset') {
+    $raw = (string) ($_POST['token'] ?? ($_GET['token'] ?? ''));
+    $row = Auth::peekToken($raw, 'reset');
+    $error = null;
+    if ($row !== null && $method === 'POST' && $action === 'reset') {
+        $admin = Db::one('SELECT * FROM {admins} WHERE id = ?', [(int) $row['admin_id']]);
+        $password = (string) ($_POST['password'] ?? '');
+        if (!RateLimit::hit('reset-ip:' . Http::ipHash(), 10, 3600)) {
+            $error = 'Too many tries. Please wait a while.';
+        } elseif ($password !== (string) ($_POST['confirm'] ?? '')) {
+            $error = 'The passwords do not match.';
+        } elseif ($problem = Auth::passwordProblem($password, (string) ($admin['email'] ?? ''))) {
+            $error = $problem;
+        } elseif ($admin !== null && Auth::consumeToken($row)) {
+            $adminId = (int) $admin['id'];
+            Db::update('admins', ['pass_hash' => Auth::hash($password), 'email_verified_at' => (int) $admin['email_verified_at'] ?: time()], 'id = :id', ['id' => $adminId]);
+            Db::query('DELETE FROM {tokens} WHERE admin_id = ? AND purpose = ? AND used_at = 0', [$adminId, 'reset']);
+            Auth::logoutEverywhere($adminId);
+            Auth::audit('password.reset', '', $adminId);
+            $back('ok', 'Password changed. Sign in with your new password. 💕', 'signin');
+        } else {
+            $row = null;
+        }
+    }
+    $view('reset', ['valid' => $row !== null, 'token' => $raw, 'error' => $error]);
     exit;
 }
 
@@ -83,15 +171,16 @@ if (!Auth::check()) {
         $pending = null;
     }
     if ($method === 'POST' && $action === 'login') {
-        $username = strtolower(clean_text($_POST['username'] ?? '', 60));
-        $wait = Auth::lockedFor($username);
+        $login = strtolower(clean_text($_POST['email'] ?? '', 190));
+        $key = Auth::throttleKey($login);
+        $wait = Auth::lockedFor($key);
         if ($wait > 0) {
             $error = 'Too many attempts. Please wait ' . ceil($wait / 60) . ' minute(s) and try again.';
         } else {
-            $admin = Auth::verifyPassword($username, (string) ($_POST['password'] ?? ''));
-            Auth::recordAttempt($username, $admin !== null);
+            $admin = Auth::verifyPassword($login, (string) ($_POST['password'] ?? ''));
+            Auth::recordAttempt($key, $admin !== null);
             if ($admin === null) {
-                $error = 'Username or password is not right.';
+                $error = 'Email or password is not right.';
             } elseif ((int) $admin['totp_enabled'] === 1) {
                 session_regenerate_id(true);
                 $_SESSION['pending_2fa'] = ['id' => (int) $admin['id'], 'at' => time()];
@@ -105,21 +194,22 @@ if (!Auth::check()) {
     } elseif ($method === 'POST' && $action === 'login.2fa' && $pending) {
         $admin = Db::one('SELECT * FROM {admins} WHERE id = ?', [(int) $pending['id']]);
         $secret = Vault::decrypt($admin['totp_secret'] ?? null);
-        $wait = Auth::lockedFor((string) ($admin['username'] ?? ''));
+        $key = Auth::throttleKey((string) (($admin['email'] ?? '') !== '' ? $admin['email'] : ($admin['username'] ?? '')));
+        $wait = Auth::lockedFor($key);
         if ($wait > 0) {
             $error = 'Too many attempts. Please wait a few minutes.';
         } elseif ($admin && $secret && Totp::verify($secret, (string) ($_POST['code'] ?? ''))) {
             unset($_SESSION['pending_2fa']);
-            Auth::recordAttempt((string) $admin['username'], true);
+            Auth::recordAttempt($key, true);
             Auth::login($admin);
             Auth::audit('login', '2fa');
             $back('ok', 'Hello again! 💕', 'dashboard');
         } else {
-            Auth::recordAttempt((string) ($admin['username'] ?? ''), false);
+            Auth::recordAttempt($key, false);
             $error = 'That code did not match. Codes change every 30 seconds.';
         }
     }
-    $view('login', ['error' => $error, 'twoFactor' => (bool) $pending]);
+    $view('login', ['error' => $error, 'twoFactor' => (bool) $pending, 'flash' => $flash]);
     exit;
 }
 

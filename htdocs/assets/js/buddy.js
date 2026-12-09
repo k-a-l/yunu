@@ -1,5 +1,5 @@
 /**
- * buddy.js — Mochi, the companion bot: an original strawberry-mochi mascot that talks
+ * buddy.js — the companion chatbot (named in the dashboard; Yunu by default): an original strawberry-mochi mascot that talks
  * (Web Speech synthesis), listens (speech recognition where supported) and answers from
  * the site's own facts.
  *   browser mode → Pollinations' free keyless endpoint, straight from the visitor's browser
@@ -40,7 +40,7 @@ export function mascot(variant = 'mochi') {
 export function mountBuddy(host, DATA, ui) {
   const { toast, $, esc, icon, burst, reduced } = ui;
   const cfg = DATA.companion;
-  const name = cfg.name || 'Mochi';
+  const name = cfg.name || 'Yunu';
   const site = DATA.site || {};
   const allowedLinks = [site.url, ...(DATA.socials || []).map((s) => s.url)].filter(Boolean);
 
@@ -330,7 +330,7 @@ function writeLocal(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); 
 
 /* ---------------------------------------------------------------- offline brain */
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-export function offlineBrain(text, DATA, name = 'Mochi') {
+export function offlineBrain(text, DATA, name = 'Yunu') {
   const t = ` ${String(text).toLowerCase()} `;
   const site = DATA.site || {};
   const first = site.first || 'her';

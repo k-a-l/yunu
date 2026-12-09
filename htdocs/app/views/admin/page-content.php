@@ -46,7 +46,7 @@ $facts = implode("\n", array_map(static fn ($f) => $f['label'] . ' | ' . $f['val
     </div>
     <?= F::area('about_body', 'Paragraph', $c['about']['body'] ?? '', ['rows' => 4]) ?>
     <?= F::text('about_bodyEnd', 'Closing line (pink)', $c['about']['bodyEnd'] ?? '') ?>
-    <?= F::area('facts', 'Fact cards — one per line as  Label | Value', $facts, ['rows' => 6, 'help' => 'Only true facts, please. Mochi uses these to answer visitors.']) ?>
+    <?= F::area('facts', 'Fact cards — one per line as  Label | Value', $facts, ['rows' => 6, 'help' => 'Only true facts, please. The chatbot uses these to answer visitors.']) ?>
   </section>
 
   <section class="card">

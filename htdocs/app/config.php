@@ -27,6 +27,14 @@ $config = [
     // Optional 32+ character secret for encrypting API keys. When empty, a random key is
     // generated once on the server in storage/keys/ (never uploaded, never in git).
     'app_key' => '',
+
+    // The email allowed to create the first dashboard account (GitHub secret ADMIN_EMAIL,
+    // written to config.local.php by the deploy). Several owners: separate with commas.
+    'admin_email' => '',
+
+    // Outgoing email (password resets) is set up in the dashboard → Email.
+    // driver 'log' writes messages to storage/logs/mail.log instead (local preview, smoke test).
+    'mail' => ['driver' => 'smtp', 'cafile' => ''],
 ];
 
 $local = __DIR__ . '/config.local.php';
