@@ -352,3 +352,44 @@ $$('[data-mail-preset]').forEach((b) => b.addEventListener('click', () => {
   f.elements.secure.value = 'tls';
   f.elements.username.focus();
 }));
+
+/* ------------------------------------------------------------ dashboard as an app (PWA) */
+// <html data-app="on|off">: on every dashboard page, sign-in pages included. Missing (no database)
+// means "unknown", and then the worker is left alone.
+const appSetting = document.documentElement.dataset.app || '';
+const pwaOn = appSetting === 'on';
+if ('serviceWorker' in navigator) {
+  if (pwaOn && window.isSecureContext) {
+    const register = () => navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
+    if (document.readyState === 'complete') register(); else addEventListener('load', register, { once: true });
+  } else if (appSetting === 'off') {
+    navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
+  }
+}
+const installButtons = $$('[data-app-install]');
+const appState = $('[data-app-state]');
+const standaloneApp = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true;
+if (appState && standaloneApp) appState.textContent = 'You’re using the installed dashboard app right now ✨';
+if (pwaOn && installButtons.length && window.isSecureContext && !standaloneApp) {
+  const ua = navigator.userAgent;
+  const ios = /iP(hone|od|ad)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const macSafari = !ios && /Macintosh/.test(ua) && /Version\/\d+.*Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS|OPR/.test(ua);
+  const howTo = $('[data-app-howto]');
+  let deferred = null;
+  const show = (on) => installButtons.forEach((b) => { b.hidden = !on; });
+  installButtons.forEach((b) => b.addEventListener('click', async () => {
+    if (deferred) {
+      const prompt = deferred;
+      deferred = null;
+      prompt.prompt();
+      const choice = await prompt.userChoice.catch(() => null);
+      if (choice?.outcome === 'accepted') show(false);
+    } else if (howTo) {
+      $$('[data-howto]', howTo).forEach((list) => { list.hidden = list.dataset.howto !== (ios ? 'ios' : 'mac'); });
+      if (typeof howTo.showModal === 'function') howTo.showModal(); else howTo.setAttribute('open', '');
+    }
+  }));
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; show(true); });
+  addEventListener('appinstalled', () => { show(false); if (appState) appState.textContent = 'Installed — find the pink Dashboard icon on your home screen or desktop.'; });
+  if (ios || macSafari) show(true);
+}

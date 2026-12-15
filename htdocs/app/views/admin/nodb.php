@@ -22,6 +22,7 @@ if ($missing === [] && $error) {
         $hint = 'The MySQL hostname doesn’t answer — copy it again from MySQL Databases into DB_HOST and deploy again.';
     }
 }
+$noApp = true; // no database: don't touch the settings for the app tags
 include __DIR__ . '/_head.php';
 ?>
 <body class="auth">

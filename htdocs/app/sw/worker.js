@@ -1,10 +1,13 @@
 /*
  * Service worker body (sw.php puts VERSION and PRECACHE in front of it).
- * - Pages: network first, so visitors always see the latest words and photos; when offline
- *   (or the network takes too long) the last copy is shown, else the offline page.
+ * - Pages: network first, so visitors always see the latest words and photos; when offline,
+ *   when the network takes too long or the server has a bad moment (5xx, e.g. the host's
+ *   resource limit), the last copy is shown, else the offline page.
  * - Styles, scripts, fonts, icons (versioned URLs): cache first.
  * - Photos: cache first, keeping the most recent ones.
- * - The dashboard, the API (notes, chatbot) and previews are never touched or cached.
+ * - The dashboard: its pages are never stored (they hold private data); without a connection
+ *   it shows the offline page. Its styles and scripts are cached like the site's.
+ * - The API (notes, chatbot), form posts and previews are never touched.
  * Only real pages from this site are stored (they carry an X-YD-Page header), so a host's
  * browser-check page or an error page never ends up in the cache.
  */
@@ -16,6 +19,15 @@ const LIMITS = { [PAGES]: 15, [MEDIA]: 90, [STATIC]: 150 };
 const PAGE_TIMEOUT = 4500;
 
 const isHtml = (res) => (res.headers.get('Content-Type') || '').includes('text/html');
+/** Asked for by a dashboard page or a preview: photos seen there are not kept on the device. */
+const privateReferrer = (req) => {
+  try {
+    const ref = new URL(req.referrer);
+    return ref.origin === self.location.origin && (/^\/super-admin(\/|$)/.test(ref.pathname) || ref.searchParams.has('preview'));
+  } catch {
+    return false;
+  }
+};
 const sitePage = (res) => res.ok && res.headers.has('X-YD-Page');
 
 /** One cache entry per page: ignore the hash and everything in the query but the theme. */
@@ -59,12 +71,19 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (/^\/(super-admin|api)(\/|$)/.test(url.pathname) || url.searchParams.has('preview')) return;
+  if (url.pathname.startsWith('/super-admin/assets/')) {
+    event.respondWith(cacheFirst(event, STATIC));
+    return;
+  }
+  if (/^\/(super-admin|api)(\/|$)/.test(url.pathname) || url.searchParams.has('preview')) {
+    if (req.mode === 'navigate' && url.pathname.startsWith('/super-admin')) event.respondWith(dashboard(event));
+    return;
+  }
   if (req.mode === 'navigate') {
     event.respondWith(page(event, url));
   } else if (url.pathname.startsWith('/assets/') || PRECACHE.includes(url.pathname + url.search)) {
     event.respondWith(cacheFirst(event, STATIC));
-  } else if (url.pathname.startsWith('/media/')) {
+  } else if (url.pathname.startsWith('/media/') && !privateReferrer(req)) {
     event.respondWith(cacheFirst(event, MEDIA));
   }
 });
@@ -83,19 +102,30 @@ async function page(event, url) {
     const home = url.pathname === '/' || url.pathname === '/contact' ? await cache.match(pageKey(new URL("/", url).href), { ignoreVary: true }) : null;
     return (await cache.match(key, { ignoreVary: true })) || home || (await caches.match(OFFLINE)) || new Response('You are offline.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   };
+  const saved = () => cache.match(key, { ignoreVary: true });
   let timer;
   const slow = new Promise((resolve) => { timer = setTimeout(() => resolve('slow'), PAGE_TIMEOUT); });
   try {
     const first = await Promise.race([network, slow]);
-    if (first !== 'slow') return first;
+    // A server error (the host's resource limit, a maintenance page): the saved copy is nicer.
+    if (first !== 'slow') return (first.status >= 500 && (await saved())) || first;
     // The network is slow: show the saved copy if there is one, and keep updating it in the background.
-    const saved = await cache.match(key, { ignoreVary: true });
-    if (saved) { event.waitUntil(network.catch(() => {})); return saved; }
+    const copy = await saved();
+    if (copy) { event.waitUntil(network.catch(() => {})); return copy; }
     return await network;
   } catch {
     return fallback();
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Dashboard pages: always from the network, never stored; offline → the offline page. */
+async function dashboard(event) {
+  try {
+    return await fetch(event.request);
+  } catch {
+    return (await caches.match(OFFLINE)) || new Response('You are offline.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   }
 }
 

@@ -102,6 +102,7 @@ echo "Before the database exists\n";
 $check($s === 200 && str_contains($html, 'data-template="blossom"') && $clean($html), 'public site renders its built-in content');
 [$s, , $html] = $http('GET', $noDbBase . '/super-admin/');
 $check($s === 503 && str_contains($html, 'DB_HOST') && str_contains($html, 'not set yet') && $clean($html), '/super-admin lists the setup steps');
+$check(!str_contains($html, 'data-app=') && !str_contains($html, 'rel="manifest"'), 'without a database the dashboard leaves the app (service worker) alone');
 file_put_contents("$out/admin-nodb.html", $html);
 $check(!is_file("$docroot/storage/cache/site.php"), 'nothing cached while the database is missing');
 proc_terminate($noDb);
@@ -234,11 +235,35 @@ $check(!str_contains($heroSrc($festive, 'fs-hero__photo'), 'lake') && str_contai
 echo "Install as an app\n";
 [, , $html] = $http('GET', '/super-admin/?p=app');
 file_put_contents("$out/admin-app.html", $html);
+$check(str_contains($html, 'href="/super-admin/manifest.php"') && str_contains($html, 'admin-apple-touch-icon.png') && str_contains($html, 'apple-mobile-web-app-title" content="Dashboard"')
+    && str_contains($html, '<html lang="en" data-app="on">') && str_contains($html, 'data-app-install') && str_contains($html, 'data-app-howto'), 'dashboard pages carry their own app tags, install button and Safari steps');
+[$s, $headers, $body] = $http('GET', '/super-admin/manifest.php');
+$aman = (array) json_decode($body, true);
+$aIcons = array_map(static fn ($i) => $docroot . strtok((string) $i['src'], '?'), (array) ($aman['icons'] ?? []));
+$check($s === 200 && stripos($headers, 'application/manifest+json') !== false && stripos($headers, 'noindex') !== false
+    && ($aman['id'] ?? '') === '/super-admin/' && ($aman['scope'] ?? '') === '/super-admin/' && str_starts_with((string) ($aman['start_url'] ?? ''), '/super-admin/')
+    && ($aman['short_name'] ?? '') === 'Dashboard' && in_array('maskable', array_column((array) ($aman['icons'] ?? []), 'purpose'), true)
+    && count($aIcons) === 4 && array_filter($aIcons, static fn ($f) => !is_file($f)) === [] && ($aman['id'] ?? '') !== ($man['id'] ?? ''), 'dashboard manifest: its own app (id and scope /super-admin/) with icons that exist');
+[, , $sw] = $http('GET', '/sw.js');
+$check(str_contains($sw, 'dashboard(event)') && str_contains($sw, "'/super-admin/assets/'") && str_contains($sw, 'privateReferrer'), 'service worker: dashboard pages network-only with the offline page, never stored');
+[, , $off] = $http('GET', '/offline');
+$check(str_contains($off, 'data-off-title') && str_contains($off, 'data-off-retry') && str_contains($off, 'offline.js'), 'offline page adapts its words for the dashboard');
+[, , $login] = (static function () use ($base): array {
+    $c = curl_init($base . '/super-admin/');
+    curl_setopt_array($c, [CURLOPT_RETURNTRANSFER => true]);
+    $b = (string) curl_exec($c);
+    return [curl_getinfo($c, CURLINFO_HTTP_CODE), '', $b];
+})();
+$check(str_contains($login, 'href="/super-admin/manifest.php"') && str_contains($login, 'data-app="on"') && str_contains($login, 'name="email"'), 'the sign-in page links the dashboard manifest too, so the app can be installed before signing in');
 [$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'app.save', 'enabled' => '0', 'installButton' => '1', 'name' => '', 'shortName' => '']);
 [, , $sw] = $http('GET', '/sw.js');
 [$ms] = $http('GET', '/site.webmanifest');
 [, , $home] = $http('GET', '/');
 $check($s === 303 && str_contains($sw, 'registration.unregister') && !str_contains($sw, 'PRECACHE') && $ms === 404 && !str_contains($home, 'rel="manifest"') && str_contains($home, '"pwa":{"on":false'), 'turning the app off serves a self-removing worker and drops the manifest');
+[$ams] = $http('GET', '/super-admin/manifest.php');
+[, , $appOff] = $http('GET', '/super-admin/?p=app');
+$check($ams === 404 && !str_contains($appOff, 'rel="manifest"') && str_contains($appOff, 'data-app="off"') && !str_contains($appOff, 'Install the dashboard</button>') && str_contains($appOff, 'pill--warn">off'), 'with the app off the dashboard drops its manifest and install button too');
+file_put_contents("$out/admin-app-off.html", $appOff);
 [$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'app.save', 'enabled' => '1', 'installButton' => '1', 'name' => 'Yuneesha D.', 'shortName' => 'Yuneesha']);
 [, , $body] = $http('GET', '/site.webmanifest');
 $check(($man = (array) json_decode($body, true)) && ($man['name'] ?? '') === 'Yuneesha D.' && ($man['short_name'] ?? '') === 'Yuneesha', 'app names saved from the dashboard');

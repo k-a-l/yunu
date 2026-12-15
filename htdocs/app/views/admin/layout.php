@@ -6,7 +6,7 @@ include __DIR__ . '/_head.php';
 ?>
 <body class="adm" data-page="<?= e($page) ?>" data-csrf="<?= e(Auth::csrf()) ?>">
 <?php include __DIR__ . '/sprite.php'; ?>
-<svg class="sprite-extra" aria-hidden="true" focusable="false"><symbol id="a-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.6"/><path d="M10.5 17.6h3"/></g></symbol></svg>
+<svg class="sprite-extra" aria-hidden="true" focusable="false"><symbol id="a-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.6"/><path d="M10.5 17.6h3"/></g></symbol><symbol id="a-plus-square" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol></svg>
 <?php Tpl::partial('sprite'); ?>
 <a class="skip" href="#adm-main">Skip to content</a>
 <aside class="side" id="side">
@@ -28,6 +28,7 @@ include __DIR__ . '/_head.php';
   <header class="top">
     <button class="top__menu" type="button" aria-controls="side" aria-expanded="false" data-menu><?= Tpl::icon('menu') ?><span class="sr-only">Menu</span></button>
     <h1 class="top__title"><?= F::icon(Admin::NAV[$page][1]) ?> <?= e($title) ?></h1>
+    <button class="top__install" type="button" title="Install the dashboard as an app" data-app-install hidden><?= F::icon('phone') ?><span>Install app</span></button>
     <span class="top__user"><?= F::icon('user') ?> <?= e(($user['email'] ?? '') !== '' ? $user['email'] : $user['username']) ?></span>
   </header>
 <?php if ($flash && ($flash['msg'] ?? '') !== ''): ?>
@@ -37,5 +38,20 @@ include __DIR__ . '/_head.php';
 <?php include __DIR__ . '/page-' . $page . '.php'; ?>
   </main>
 </div>
+<dialog class="howto" data-app-howto aria-labelledby="howto-title">
+  <form method="dialog"><button class="howto__x" type="submit" aria-label="Close"><?= Tpl::icon('close') ?></button></form>
+  <h2 id="howto-title">Install the dashboard as an app</h2>
+  <ol class="howto__steps" data-howto="ios" hidden>
+    <li>Tap <b>Share</b> <?= Tpl::icon('share') ?> in Safari’s toolbar.</li>
+    <li>Choose <b>Add to Home Screen</b> <?= F::icon('plus-square') ?>.</li>
+    <li>Tap <b>Add</b> — the pink <b>Dashboard</b> icon appears on your home screen.</li>
+  </ol>
+  <ol class="howto__steps" data-howto="mac" hidden>
+    <li>In Safari’s menu bar, choose <b>File</b>.</li>
+    <li>Pick <b>Add to Dock…</b></li>
+    <li>Click <b>Add</b> — the dashboard opens from your Dock.</li>
+  </ol>
+  <p class="muted">Sign in once inside the app. Like in the browser, you stay signed in for up to 12 hours (2 hours without activity).</p>
+</dialog>
 </body>
 </html>

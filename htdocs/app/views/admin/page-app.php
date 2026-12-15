@@ -37,3 +37,22 @@ $secureNow = Http::isHttps();
     </section>
   </div>
 </form>
+
+<section class="card stack">
+  <h2>The dashboard as an app</h2>
+  <p class="muted">Put this dashboard on your own phone or computer too. It gets a pink <b>Dashboard</b> icon, separate from the public site’s app. On iPhone, iPad and Safari on a Mac the app keeps its own sign-in, so sign in once inside it.</p>
+<?php if (empty($pwa['enabled'])): ?>
+  <p><em class="pill pill--warn">off</em> Switch on <b>Installable and works offline</b> above and save — it covers the dashboard app too.</p>
+<?php else: ?>
+  <div class="row"><button class="btn btn--primary" type="button" data-app-install hidden><?= F::icon('phone') ?> Install the dashboard</button><span class="muted" data-app-state>No button? Use the steps below — some browsers only install from their own menu.</span></div>
+<?php endif; ?>
+  <ul class="plain-list">
+    <li><b>Android</b> (Chrome, Edge, Samsung Internet) and <b>computers</b> (Chrome, Edge): the button above, or the browser menu → <i>Install app</i> while you are on this dashboard.</li>
+    <li><b>iPhone and iPad</b>: open the dashboard in Safari → Share → <i>Add to Home Screen</i>. <b>Safari on a Mac:</b> File → <i>Add to Dock</i>.</li>
+    <li><b>Offline:</b> the dashboard needs the internet to save changes. Without a connection it shows a friendly offline page. Its pages and the photos you open in it are never stored on the device, so nothing private stays behind.</li>
+  </ul>
+  <div class="icons-row" role="group" aria-label="Dashboard app icons">
+    <figure><img src="<?= e(asset('assets/icons/admin-icon-192.png')) ?>" alt=""><figcaption>Dashboard</figcaption></figure>
+    <figure><img class="is-mask" src="<?= e(asset('assets/icons/admin-icon-maskable-192.png')) ?>" alt=""><figcaption>Android (round)</figcaption></figure>
+  </div>
+</section>

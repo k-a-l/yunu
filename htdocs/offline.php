@@ -39,9 +39,9 @@ header('X-YD-Page: offline');
 <body>
   <main>
     <img src="<?= asset('assets/icons/icon-192.png') ?>" width="84" height="84" alt="">
-    <h1>You’re offline</h1>
-    <p>There’s no internet connection right now. The pages and photos of <?= e($first) ?>’s site you opened before still work.</p>
-    <a class="btn" href="/">Try again</a>
+    <h1 data-off-title>You’re offline</h1>
+    <p data-off-text>There’s no internet connection right now. The pages and photos of <?= e($first) ?>’s site you opened before still work.</p>
+    <a class="btn" href="/" data-off-retry>Try again</a>
     <small>This page reloads by itself when you’re back online.</small>
   </main>
 </body>

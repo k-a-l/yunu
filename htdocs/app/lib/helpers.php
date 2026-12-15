@@ -117,6 +117,13 @@ function app_names(array $site): array
     return [$name, mb_substr($short, 0, 12)];
 }
 
+/** The dashboard's own app names: ["Yuneesha’s dashboard", "Dashboard"]. */
+function admin_app_names(array $site): array
+{
+    $first = plain((string) ($site['identity']['firstName'] ?? '')) ?: plain((string) ($site['identity']['displayName'] ?? ''));
+    return [$first !== '' ? $first . '’s dashboard' : 'Dashboard', 'Dashboard'];
+}
+
 function asset(string $path): string
 {
     static $cache = [];
