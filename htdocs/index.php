@@ -29,6 +29,7 @@ $site['slots'] = Theme::slots($site, $tpl, is_array($draft) ? $draft : null);
 
 Http::securityHeaders('public');
 header('Content-Type: text/html; charset=utf-8');
+header('X-YD-Page: ' . $tpl);
 header('Vary: Cookie');
 if ($preview) {
     header('Cache-Control: no-store');

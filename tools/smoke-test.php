@@ -128,6 +128,17 @@ $check($s === 200 && str_contains($body, 'User-agent: GPTBot') && str_contains($
 $check($s === 200 && str_contains($body, '<urlset'), 'sitemap.xml');
 [$s, , $body] = $http('GET', '/site.webmanifest');
 $check($s === 200 && is_array(json_decode($body, true)), 'site.webmanifest is JSON');
+$man = (array) json_decode($body, true);
+$iconFiles = array_map(static fn ($i) => $docroot . strtok((string) $i['src'], '?'), array_merge((array) ($man['icons'] ?? []), (array) ($man['screenshots'] ?? [])));
+$check(($man['id'] ?? '') === '/' && ($man['display'] ?? '') === 'standalone' && str_starts_with((string) ($man['start_url'] ?? ''), '/')
+    && in_array('maskable', array_column((array) ($man['icons'] ?? []), 'purpose'), true) && count((array) ($man['screenshots'] ?? [])) === 2
+    && array_filter($iconFiles, static fn ($f) => !is_file($f)) === [], 'manifest is installable: id, standalone, maskable icons and screenshots that exist');
+[$s, $headers, $body] = $http('GET', '/sw.js');
+$check($s === 200 && stripos($headers, 'application/javascript') !== false && stripos($headers, 'no-store') !== false && str_contains($body, 'const PRECACHE') && str_contains($body, '"/offline"'), 'service worker at /sw.js, never cached, with an offline page');
+[$s, $headers, $body] = $http('GET', '/offline');
+$check($s === 200 && stripos($headers, 'X-YD-Page:') !== false && str_contains($body, 'You’re offline') && str_contains($body, 'noindex'), 'offline page');
+[$s, $headers, $body] = $http('GET', '/');
+$check(stripos($headers, 'X-YD-Page:') !== false && str_contains($body, 'rel="manifest"') && str_contains($body, 'apple-mobile-web-app-capable') && str_contains($body, '"pwa":{"on":true'), 'pages carry the app tags for Android, iPhone and computers');
 [$s, , $body] = $http('GET', '/.well-known/security.txt');
 $check($s === 200 && str_contains($body, 'Contact:') && str_contains($body, 'Expires:'), 'security.txt (RFC 9116 fields)');
 [$s] = $http('GET', '/does-not-exist');
@@ -155,7 +166,7 @@ $check($s === 200 && str_contains($html, 'name="action" value="setup"') && str_c
 $check($s === 200 && str_contains($html, 'not the owner email'), 'setup refuses an email that is not ADMIN_EMAIL');
 [$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'setup', 'email' => 'Owner@Example.com', 'password' => $pw, 'confirm' => $pw]);
 $check($s === 303 && str_contains($headers, 'p=dashboard'), 'owner account created with email and signed in');
-foreach (['dashboard', 'content', 'photos', 'socials', 'design', 'companion', 'protection', 'seo', 'notes', 'account', 'email', 'system'] as $page) {
+foreach (['dashboard', 'content', 'photos', 'socials', 'design', 'companion', 'protection', 'seo', 'notes', 'account', 'email', 'app', 'system'] as $page) {
     [$s, , $html] = $http('GET', '/super-admin/?p=' . $page);
     $check($s === 200 && $clean($html) && str_contains($html, 'class="main"'), "dashboard page: $page");
     if ($page === 'email' || $page === 'account') {
@@ -219,6 +230,18 @@ $http('POST', '/super-admin/', ['_csrf' => $csrfOf($photosPage), 'action' => 'ph
     'alt' => 'Yuneesha looking out over a lake', 'meta' => 'Moment · Outdoors', 'tags' => ['moments'], 'focal_x' => '50', 'focal_y' => '55', 'visible' => '1']);
 [, , $festive] = $http('GET', '/?mood=festive');
 $check(!str_contains($heroSrc($festive, 'fs-hero__photo'), 'lake') && str_contains($festive, 'data-yd-moods') && str_contains($festive, 'Open photo: Where the Lake Meets the Sky'), 'clearing the pick and turning the button back on restores everything');
+
+echo "Install as an app\n";
+[, , $html] = $http('GET', '/super-admin/?p=app');
+file_put_contents("$out/admin-app.html", $html);
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'app.save', 'enabled' => '0', 'installButton' => '1', 'name' => '', 'shortName' => '']);
+[, , $sw] = $http('GET', '/sw.js');
+[$ms] = $http('GET', '/site.webmanifest');
+[, , $home] = $http('GET', '/');
+$check($s === 303 && str_contains($sw, 'registration.unregister') && !str_contains($sw, 'PRECACHE') && $ms === 404 && !str_contains($home, 'rel="manifest"') && str_contains($home, '"pwa":{"on":false'), 'turning the app off serves a self-removing worker and drops the manifest');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'app.save', 'enabled' => '1', 'installButton' => '1', 'name' => 'Yuneesha D.', 'shortName' => 'Yuneesha']);
+[, , $body] = $http('GET', '/site.webmanifest');
+$check(($man = (array) json_decode($body, true)) && ($man['name'] ?? '') === 'Yuneesha D.' && ($man['short_name'] ?? '') === 'Yuneesha', 'app names saved from the dashboard');
 
 echo "Sign-in and password reset\n";
 [, , $html] = $http('GET', '/super-admin/?p=account');

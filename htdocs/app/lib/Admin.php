@@ -19,6 +19,7 @@ final class Admin
         'notes'      => ['Notes inbox', 'mail'],
         'account'    => ['Account & 2FA', 'user'],
         'email'      => ['Email', 'send'],
+        'app'        => ['App & offline', 'phone'],
         'system'     => ['System', 'gear'],
     ];
 
@@ -394,6 +395,19 @@ final class Admin
     }
 
     /* -------------------------------------------------------------------- seo */
+    /** Install as an app (PWA): on/off, the install button and the names under the icon. */
+    private static function aAppSave(array $in): array
+    {
+        Store::set('pwa', [
+            'enabled' => !empty($in['enabled']),
+            'installButton' => !empty($in['installButton']),
+            'name' => clean_text($in['name'] ?? '', 45),
+            'shortName' => clean_text($in['shortName'] ?? '', 12),
+        ]);
+        Auth::audit('app.save');
+        return ['ok', 'App settings saved.', 'app'];
+    }
+
     private static function aSeoSave(array $in): array
     {
         $og = (string) ($in['ogImage'] ?? '');
@@ -628,7 +642,7 @@ final class Admin
         if (!is_array($data) || ($data['format'] ?? '') !== 'yd-backup-1') {
             return ['error', 'That file is not a backup from this dashboard.', 'system'];
         }
-        $allowed = ['identity', 'content', 'slots', 'categories', 'seo', 'design', 'companion', 'protection', 'crawlers', 'securitytxt', 'notes'];
+        $allowed = ['identity', 'content', 'slots', 'categories', 'seo', 'design', 'companion', 'protection', 'crawlers', 'securitytxt', 'notes', 'pwa'];
         foreach ((array) ($data['settings'] ?? []) as $k => $v) {
             if (in_array($k, $allowed, true) && is_array($v)) {
                 Store::set($k, $v);

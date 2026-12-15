@@ -30,6 +30,8 @@ DirectoryIndex index.php index.html
   RewriteRule ^robots\.txt$ robots.php [L]
   RewriteRule ^sitemap\.xml$ sitemap.php [L]
   RewriteRule ^site\.webmanifest$ manifest.php [L]
+  RewriteRule ^sw\.js$ sw.php [L]
+  RewriteRule ^offline/?$ offline.php [L]
   RewriteRule ^\.well-known/security\.txt$ security.php [L]
   RewriteRule ^security\.txt$ security.php [L]
 

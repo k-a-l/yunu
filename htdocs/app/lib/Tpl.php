@@ -64,6 +64,11 @@ final class Tpl
             'companion' => $c['enabled'] ? $c : ['enabled' => false],
             'protection' => array_diff_key($site['protection'], ['watermark' => 1]),
             'moods' => $preview ? [] : Theme::picker((array) ($site['design'] ?? []), $tpl),
+            'pwa' => [
+                'on' => !empty($site['pwa']['enabled']),
+                'install' => !empty($site['pwa']['enabled']) && !empty($site['pwa']['installButton']) && !$preview,
+                'name' => app_names($site)[1],
+            ],
             'notes' => !empty($site['notes']['enabled']) ? [
                 'endpoint' => '/api/note.php',
                 'thanks' => plain($site['content']['note']['thanks'] ?? 'Thank you!'),

@@ -45,7 +45,14 @@ $scripts = $scripts ?? [];
   <link rel="icon" href="<?= asset('assets/icons/favicon.svg') ?>" type="image/svg+xml">
   <link rel="icon" href="<?= asset('assets/icons/favicon-32.png') ?>" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="<?= asset('assets/icons/apple-touch-icon.png') ?>">
-  <link rel="manifest" href="/site.webmanifest">
+<?php if (!empty($site['pwa']['enabled'])): [, $appShort] = app_names($site); /* use-credentials: the host only serves the manifest to browsers that passed its cookie check */ ?>
+  <link rel="manifest" href="/site.webmanifest" crossorigin="use-credentials">
+  <meta name="application-name" content="<?= e($appShort) ?>">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="<?= e($appShort) ?>">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<?php endif; ?>
 
 <?php foreach (Theme::preloads($look) as $font): ?>
   <link rel="preload" href="<?= e($font) ?>" as="font" type="font/woff2" crossorigin>

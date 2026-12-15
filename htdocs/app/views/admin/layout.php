@@ -6,6 +6,7 @@ include __DIR__ . '/_head.php';
 ?>
 <body class="adm" data-page="<?= e($page) ?>" data-csrf="<?= e(Auth::csrf()) ?>">
 <?php include __DIR__ . '/sprite.php'; ?>
+<svg class="sprite-extra" aria-hidden="true" focusable="false"><symbol id="a-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.6"/><path d="M10.5 17.6h3"/></g></symbol></svg>
 <?php Tpl::partial('sprite'); ?>
 <a class="skip" href="#adm-main">Skip to content</a>
 <aside class="side" id="side">

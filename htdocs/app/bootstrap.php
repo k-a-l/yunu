@@ -7,7 +7,7 @@
  */
 defined('YD') || exit;
 
-const YD_VERSION = '2.2.0';
+const YD_VERSION = '2.3.0';
 const YD_SCHEMA  = 2;
 
 define('YD_ROOT', dirname(__DIR__));      // htdocs/

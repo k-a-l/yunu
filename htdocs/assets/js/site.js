@@ -468,6 +468,91 @@ function initMoods() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { set(false); btn.focus(); } });
 }
 
+/* ------------------------------------------------ install as an app (PWA) */
+function initApp() {
+  const pwa = DATA.pwa || {};
+  if (DATA.preview || !('serviceWorker' in navigator)) return;
+  if (!pwa.on) {
+    // Turned off in the dashboard: remove what an earlier visit installed.
+    navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
+    return;
+  }
+  if (window.isSecureContext) {
+    const register = () => navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
+    if (document.readyState === 'complete') register(); else addEventListener('load', register, { once: true });
+  }
+  if (pwa.install) initInstall(pwa);
+}
+
+function initInstall(pwa) {
+  const standalone = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true;
+  const dock = $('[data-yd-dock]');
+  if (standalone || !dock || !window.isSecureContext) return;
+  const KEY = 'yd-install-later';
+  try { if (Date.now() - Number(localStorage.getItem(KEY) || 0) < 14 * 864e5) return; } catch { /* storage blocked */ }
+  const ua = navigator.userAgent;
+  const ios = /iP(hone|od|ad)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const macSafari = !ios && /Macintosh/.test(ua) && /Version\/\d+.*Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS|OPR/.test(ua);
+  let deferred = null;
+  let shown = false;
+
+  const show = () => {
+    if (shown || $('.yd-install', dock)) return;
+    shown = true;
+    const wrap = document.createElement('div');
+    wrap.className = 'yd-install';
+    wrap.innerHTML = `<button class="yd-install__go" type="button">${icon('app')}<span>Install app</span></button>
+      <button class="yd-install__x" type="button" aria-label="Not now">${icon('close')}</button>`;
+    dock.prepend(wrap);
+    $('.yd-install__go', wrap).addEventListener('click', async () => {
+      if (deferred) {
+        const prompt = deferred;
+        deferred = null;
+        prompt.prompt();
+        const choice = await prompt.userChoice.catch(() => null);
+        if (choice?.outcome === 'accepted') wrap.remove();
+      } else {
+        howTo(ios ? 'ios' : 'mac');
+      }
+    });
+    $('.yd-install__x', wrap).addEventListener('click', () => {
+      try { localStorage.setItem(KEY, String(Date.now())); } catch { /* storage blocked */ }
+      wrap.remove();
+    });
+  };
+  // Wait until the visitor has looked around a little before offering it.
+  const later = () => {
+    let done = false;
+    const go = () => { if (!done) { done = true; removeEventListener('scroll', onScroll); show(); } };
+    const onScroll = () => { if (scrollY > innerHeight * 0.8) go(); };
+    setTimeout(go, 12000);
+    addEventListener('scroll', onScroll, { passive: true });
+  };
+
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; later(); });
+  addEventListener('appinstalled', () => { $('.yd-install', dock)?.remove(); toast(`${pwa.name || 'The app'} is installed — find it on your home screen ✨`, 4200); });
+  if (ios || macSafari) later();
+
+  function howTo(kind) {
+    $('.yd-howto')?.remove();
+    const steps = kind === 'ios'
+      ? [`Tap <b>Share</b> ${icon('share')} in Safari’s toolbar.`, `Choose <b>Add to Home Screen</b> ${icon('plus-square')}.`, 'Tap <b>Add</b> — the app appears on your home screen.']
+      : ['In Safari’s menu bar, choose <b>File</b>.', 'Pick <b>Add to Dock…</b>', 'Click <b>Add</b> — the app opens from your Dock.'];
+    const box = document.createElement('div');
+    box.className = 'yd-howto';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', 'Install the app');
+    box.innerHTML = `<button class="yd-howto__x" type="button" aria-label="Close">${icon('close')}</button>
+      <h2 class="yd-howto__title">Install ${esc(pwa.name || 'this site')} as an app</h2><ol class="yd-howto__steps">${steps.map((s) => `<li>${s}</li>`).join('')}</ol>`;
+    document.body.appendChild(box);
+    const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    $('.yd-howto__x', box).addEventListener('click', close);
+    document.addEventListener('keydown', onKey);
+    $('.yd-howto__x', box).focus();
+  }
+}
+
 /* --------------------------------------------------------------- effects */
 const fx = new Set(DATA.effects || []);
 function makeCanvas(z = 60) {
@@ -684,4 +769,5 @@ initEffects();
 initPreview();
 initMisc();
 initBuddy();
+initApp();
 document.dispatchEvent(new CustomEvent('yd:ready'));

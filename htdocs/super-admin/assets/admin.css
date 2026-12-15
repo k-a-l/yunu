@@ -329,3 +329,12 @@ input[type="range"] { width: 100%; accent-color: var(--pink); }
 .spot__state { color: var(--muted); font-size: .8rem; }
 .spot__state.is-bad { color: var(--bad); font-weight: 800; }
 .spot__state.is-ok { color: var(--ok); font-weight: 800; }
+.sprite-extra { position: absolute; width: 0; height: 0; overflow: hidden; }
+.icons-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
+.icons-row figure { margin: 0; display: grid; gap: 6px; justify-items: center; font-size: .78rem; color: var(--muted); }
+.icons-row img { width: 72px; height: 72px; border-radius: 18px; box-shadow: 0 8px 20px -12px rgba(0,0,0,.4); }
+.icons-row img.is-mask { border-radius: 50%; }
+.pill--ok { background: color-mix(in srgb, var(--ok) 16%, #fff); color: var(--ok); }
+.pill--warn { background: color-mix(in srgb, var(--warn) 18%, #fff); color: #9a5a00; }
+.plain-list { display: grid; gap: 8px; margin: 0; padding-left: 1.1em; }
+.plain-list li { line-height: 1.55; }

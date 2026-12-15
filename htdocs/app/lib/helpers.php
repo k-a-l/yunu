@@ -108,6 +108,15 @@ function site_url(string $path = ''): string
 }
 
 /** Root-relative asset URL with a cache-busting version from the file's modified time. */
+/** App names for the install screen and home screen: [name, short name]. */
+function app_names(array $site): array
+{
+    $pwa = (array) ($site['pwa'] ?? []);
+    $name = plain((string) ($pwa['name'] ?? '')) ?: plain((string) ($site['identity']['displayName'] ?? '')) ?: 'Portfolio';
+    $short = plain((string) ($pwa['shortName'] ?? '')) ?: plain((string) ($site['identity']['firstName'] ?? '')) ?: $name;
+    return [$name, mb_substr($short, 0, 12)];
+}
+
 function asset(string $path): string
 {
     static $cache = [];

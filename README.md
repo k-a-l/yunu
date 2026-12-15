@@ -8,6 +8,7 @@ The personal site of **Yuneesha (Yunisha) Dhungana**, built in PHP and MySQL for
 - **Default theme and schedule.** Pick the theme everyone sees, or let themes switch by themselves on dates (every year if you like), at times of day or on weekdays: Festive for Tihar, Golden Hour in the evenings, and so on.
 - **Theme button.** Show or hide the visitors' palette button, and choose which themes it offers. On phones it opens as a scrollable sheet.
 - **Photos for each theme.** Any theme can have its own main, about and story photos (upload them right there), which switch in by themselves whenever that theme shows.
+- **Install as an app (PWA).** Visitors can add the site to the home screen on Android and iPhone or install it on a computer. It opens full-screen with its own icon and keeps working offline: pages and photos opened before still show, anything else gets a friendly offline page. Needs https://.
 - **Theme engine.** Palettes or your own six colours, corner roundness, photo frames (arch, circle, blob, heart and more), font pairings and effects, with a live preview.
 - **Photos.** Upload any size from a phone or laptop. Each upload is shrunk on the device, then the server fixes the rotation and removes location data. It also makes 480, 960 and 1600 px JPEG and WebP copies, a blurred placeholder and an optional watermark.
 - **Copy protection.** Right-click, drag, long-press and Ctrl+S are blocked. There's an invisible shield over each photo, photos are hidden when printing, and hotlinking from other sites is refused. These are all switchable. No website can block screenshots.
@@ -83,6 +84,17 @@ Open **Themes & look**:
 - **Theme schedule.** Add a rule with a theme, optional dates (tick **Every year** for things like Tihar or a birthday), an optional time window (it can run past midnight, like 19:00 → 06:00) and optional weekdays. Rules are checked from the top and the first match wins; use the arrows to reorder them. Times follow Asia/Kathmandu.
 
 A visitor who picks a theme with the palette button still sees their choice on that visit.
+
+## Install as an app (PWA)
+
+The site is a Progressive Web App: `site.webmanifest` (name, colours of the default theme, normal and maskable icons, screenshots, shortcuts), a service worker at `/sw.js` and an offline page at `/offline`. Browsers only allow installing and offline mode over **https://**, so it switches on by itself once the site opens over https.
+
+- **Dashboard → App & offline:** turn it on or off, show or hide the "Install app" button, and set the app name and the name under the icon (up to 12 letters). Turning it off makes `/sw.js` remove itself and its caches from visitors' devices.
+- **Android** (Chrome, Samsung Internet, Edge) and **computers** (Chrome, Edge): the "Install app" button appears after a few seconds, or use the browser's install menu or address-bar icon.
+- **iPhone and iPad** (Safari): the button shows the steps: Share → **Add to Home Screen**. **Safari on a Mac:** File → **Add to Dock**.
+- **Offline behaviour:** pages are network-first (visitors always get your latest changes when online) and fall back to the last saved copy, then to the offline page; styles, scripts, fonts and icons are cache-first (their URLs change with every deploy); photos are cache-first and the cache keeps the most recent ones. The dashboard, the API (notes, chatbot) and previews are never cached.
+- Only real pages are saved (they carry an `X-YD-Page` header), so a host's browser-check page or an error never ends up in the offline copy. `/sw.js` is built by PHP and sent with `Cache-Control: no-store`, so neither the host nor Cloudflare keeps an old copy.
+- **Check it:** in Chrome DevTools → Application → Manifest (no errors) and Service workers (activated), then tick "Offline" and reload.
 
 ## Locked out?
 

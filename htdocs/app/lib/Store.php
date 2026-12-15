@@ -176,6 +176,7 @@ final class Store
             'crawlers'    => (array) ($settings['crawlers'] ?? []),
             'securitytxt' => (array) ($settings['securitytxt'] ?? []),
             'notes'       => (array) ($settings['notes'] ?? []),
+            'pwa'         => (array) ($settings['pwa'] ?? []),
             'categories'  => $categories,
             'photos'      => $photos,
             'slots'       => $slots,

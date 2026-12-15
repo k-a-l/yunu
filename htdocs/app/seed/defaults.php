@@ -158,6 +158,14 @@ return [
             'enabled' => true,
         ],
 
+        // Install as an app (PWA) + offline mode. Empty names fall back to the identity.
+        'pwa' => [
+            'enabled'       => true,
+            'installButton' => true,
+            'name'          => '',
+            'shortName'     => '',
+        ],
+
         // Outgoing email for password resets (Dashboard → Email). The password is stored encrypted.
         'mail' => [
             'host' => '', 'port' => 587, 'secure' => 'tls', 'username' => '', 'password' => '', 'fromEmail' => '', 'fromName' => '',
