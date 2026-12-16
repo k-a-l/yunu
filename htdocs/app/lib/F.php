@@ -38,6 +38,7 @@ final class F
     {
         $control = '<textarea id="' . self::id($name) . '" name="' . e($name) . '" rows="' . (int) ($o['rows'] ?? 3) . '"'
             . (isset($o['maxlength']) ? ' maxlength="' . (int) $o['maxlength'] . '"' : '')
+            . (!empty($o['required']) ? ' required' : '')
             . (isset($o['placeholder']) ? ' placeholder="' . e($o['placeholder']) . '"' : '') . '>' . e($value) . '</textarea>';
         return self::wrap($name, $label, $control, $o['help'] ?? '', $o['class'] ?? '');
     }

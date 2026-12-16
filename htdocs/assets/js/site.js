@@ -411,7 +411,9 @@ function initNotes() {
     e.preventDefault();
     const fd = new FormData(form);
     const message = String(fd.get('message') || '').trim();
+    const email = String(fd.get('email') || '').trim();
     if (message.length < 2) { status.textContent = 'Write a little something first 💭'; $('textarea', form).focus(); return; }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { status.textContent = 'That email doesn’t look right — check it, or leave it empty.'; form.elements.email?.focus(); return; }
     const btn = $('button[type="submit"]', form);
     btn.disabled = true; status.className = 'yd-note__status'; status.textContent = 'Sending…';
     try {
@@ -420,12 +422,12 @@ function initNotes() {
       const res = await fetch(DATA.notes.endpoint, {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'yd' },
-        body: JSON.stringify({ name: fd.get('name'), contact: fd.get('contact'), message, website: fd.get('website'), token }),
+        body: JSON.stringify({ name: fd.get('name'), email, contact: fd.get('contact'), message, website: fd.get('website'), token }),
       });
       const j = await res.json().catch(() => ({ ok: false, error: 'Please refresh the page and try again.' }));
-      if (!j.ok) throw new Error(j.error || 'Could not send.');
+      if (!j.ok) { if (j.field && form.elements[j.field]) form.elements[j.field].focus(); throw new Error(j.error || 'Could not send.'); }
       form.reset(); token = '';
-      status.classList.add('is-ok'); status.textContent = DATA.notes.thanks;
+      status.classList.add('is-ok'); status.textContent = email && DATA.notes.replyHint ? `${DATA.notes.thanks} ${DATA.notes.replyHint}` : DATA.notes.thanks;
       const r = btn.getBoundingClientRect(); burst(r.left + r.width / 2, r.top, 12);
     } catch (err) {
       status.textContent = err.message || 'Could not send right now.';

@@ -133,7 +133,7 @@ html[data-motion="off"] [data-reveal], html[data-motion="off"] .ph img { transit
 
 /* ---------- Note form ---------- */
 .yd-note { display: grid; gap: 14px; }
-.yd-note__row { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.yd-note__row { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; }
 .yd-field { display: grid; gap: 6px; font-weight: 600; font-size: .92rem; }
 .yd-field small { font-weight: 500; color: var(--muted); }
 .yd-field input, .yd-field textarea {

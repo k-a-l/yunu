@@ -25,9 +25,19 @@ Auth::start();
 
 $flash = $_SESSION['flash'] ?? null;
 unset($_SESSION['flash']);
-$back = static function (string $type, string $message, string $page): void {
-    if ($message !== '') {
-        $_SESSION['flash'] = ['type' => $type, 'msg' => $message];
+// The dashboard script saves forms in place: it sends X-YD-Ajax and gets the next page back
+// straight away (see "signed in" below) instead of a redirect.
+$ajax = ($_SERVER['HTTP_X_YD_AJAX'] ?? '') === '1';
+$flashOf = static function (string $type, string $message, array $extra = []): ?array {
+    if ($message === '') {
+        return null;
+    }
+    $undo = (string) ($extra['undo'] ?? '');
+    return ['type' => $type, 'msg' => $message, 'undo' => preg_match('/^[a-z]+\.undo$/', $undo) ? $undo : ''];
+};
+$back = static function (string $type, string $message, string $page, array $extra = []) use ($flashOf): void {
+    if (($f = $flashOf($type, $message, $extra)) !== null) {
+        $_SESSION['flash'] = $f;
     }
     $hash = '';
     if (str_contains($page, '#')) {
@@ -222,12 +232,22 @@ if ($method === 'POST') {
         Http::redirect('/super-admin/');
     }
     try {
-        [$type, $message, $page] = Admin::handle($action, $_POST);
+        $result = Admin::handle($action, $_POST);
     } catch (Throwable $e) {
         yd_log('error', 'admin ' . $action . ': ' . $e->getMessage());
-        [$type, $message, $page] = ['error', config('debug') ? $e->getMessage() : 'Something went wrong while saving. Please try again.', (string) ($_GET['p'] ?? 'dashboard')];
+        $result = ['error', config('debug') ? $e->getMessage() : 'Something went wrong while saving. Please try again.', (string) ($_GET['p'] ?? 'dashboard')];
     }
-    $back($type === 'quiet' ? 'ok' : $type, $message, $page);
+    [$type, $message, $target] = $result;
+    $type = $type === 'quiet' ? 'ok' : $type;
+    $extra = (array) ($result[3] ?? []);
+    if (!$ajax) {
+        $back($type, $message, $target, $extra);
+    }
+    // In-place save: render the page the redirect would have opened, and say where that is.
+    $flash = $flashOf($type, $message, $extra);
+    [$query, $hash] = array_pad(explode('#', $target, 2), 2, '');
+    parse_str('p=' . $query, $_GET);
+    header('X-YD-Url: ' . str_replace(["\r", "\n"], '', '/super-admin/?p=' . $query . ($hash !== '' ? '#' . $hash : '')));
 }
 
 $page = (string) ($_GET['p'] ?? 'dashboard');

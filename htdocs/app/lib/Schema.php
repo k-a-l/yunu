@@ -132,4 +132,27 @@ final class Schema
             'CREATE UNIQUE INDEX {tokens}_hash ON {tokens} (token_hash)',
         ]);
     }
+
+    /** v3: visitors may leave an email with a note, and the owner can reply to it by email. */
+    private static function migrate3(): void
+    {
+        $id = self::id();
+        $o = self::opts();
+        self::run([
+            "ALTER TABLE {notes} ADD COLUMN email VARCHAR(190) NOT NULL DEFAULT ''",
+            'ALTER TABLE {notes} ADD COLUMN replied_at INT NOT NULL DEFAULT 0',
+            "CREATE TABLE IF NOT EXISTS {note_replies} (
+                id $id, note_id INT NOT NULL DEFAULT 0, admin_id INT NOT NULL DEFAULT 0, to_email VARCHAR(190) NOT NULL DEFAULT '',
+                subject VARCHAR(190) NOT NULL DEFAULT '', body TEXT NOT NULL, created_at INT NOT NULL DEFAULT 0
+            )$o",
+            'CREATE INDEX {note_replies}_note ON {note_replies} (note_id)',
+        ]);
+        // Older notes with an email typed into "How to reach you" can be answered too.
+        foreach (Db::all("SELECT id, contact FROM {notes} WHERE email = '' AND contact LIKE '%@%'") as $row) {
+            $email = Auth::normalizeEmail($row['contact']);
+            if ($email !== '') {
+                Db::update('notes', ['email' => $email], 'id = :id', ['id' => (int) $row['id']]);
+            }
+        }
+    }
 }

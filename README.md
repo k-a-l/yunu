@@ -16,7 +16,8 @@ The personal site of **Yuneesha (Yunisha) Dhungana**, built in PHP and MySQL for
   - free with no key, through Pollinations;
   - or with any OpenAI-compatible API key, which is stored **encrypted in the database** and used only by the server;
   - with a built-in offline brain if both fail.
-- **Notes.** Visitors can leave a "little note", which you read in the dashboard inbox.
+- **Notes.** Visitors can leave a "little note", with their email if they'd like an answer. You read them in the dashboard inbox and reply by email right there.
+- **A quick dashboard.** Saving never reloads the page: you stay where you were, a small message confirms it, and removals (schedule rules, notes) can be undone. Every page has a Back button, Ctrl/Cmd+S saves, and you're warned before leaving with unsaved changes.
 - **Email sign-in.** You sign in with your email and password (plus optional two-factor). "Forgot your password?" emails a one-time link, and email addresses are confirmed by link. Mail goes out through an SMTP account you add in the dashboard, such as Gmail with an App Password, because InfinityFree blocks PHP's own mail.
 - **Generated files.** `robots.txt` (AI crawlers blocked if you choose), `sitemap.xml`, `site.webmanifest` and `/.well-known/security.txt` are all built automatically.
 
@@ -81,9 +82,17 @@ Open **Themes & look**:
 - **Theme button.** "Show the theme button" turns the visitors' palette button on or off. Under "Themes in the button", untick any theme you don't want visitors to pick; it also stops working in `?mood=` links, but you can still make it the default or schedule it.
 - **Photos for each theme.** Pick a theme under "Customise a theme" and scroll to "Photos for …". Each spot (main photo, about photo, small about photo, story photo) can use any of your photos, or "Same as other themes". "Upload a photo" adds a new one straight into that spot; photos uploaded there are "picture spots only", so they stay out of the gallery (change that on the Photos page under "Where it shows"). Each theme crops a photo to its own frame around the focus point you set on the Photos page. Press **Save & publish** to make the picks live.
 - **Customise a theme.** Each theme keeps its own palette, corner roundness, photo frame, fonts and effects. "Reset this theme" brings back its original look.
-- **Theme schedule.** Add a rule with a theme, optional dates (tick **Every year** for things like Tihar or a birthday), an optional time window (it can run past midnight, like 19:00 → 06:00) and optional weekdays. Rules are checked from the top and the first match wins; use the arrows to reorder them. Times follow Asia/Kathmandu.
+- **Theme schedule.** Press **Add a rule**, pick a quick start (Evenings, Sat & Sun, A few days, Every year) or fill it in yourself: a theme, optional dates (tick **Every year** for things like Tihar or a birthday), an optional time window (it can run past midnight, like 19:00 → 06:00) and optional weekdays. Each rule then shows as a card: the switch turns it on or off, the arrows reorder it (the first match from the top wins), **Edit** changes it, and the bin removes it at once, with **Undo** in the message that follows. **Remove all** clears the schedule (also undoable). Times follow Asia/Kathmandu.
 
 A visitor who picks a theme with the palette button still sees their choice on that visit.
+
+## Notes and email replies
+
+- Visitors can add their email to a note. It's optional ("only if you'd like a reply"), and a mistyped address is pointed out before sending.
+- **Dashboard → Notes inbox:** notes with an email get **Reply by email**. Write your answer (the subject starts as "Re: your note to Yuneesha"), keep or untick "Include their note below my reply", and press **Send reply** (or Ctrl/Cmd+S). It goes out through the account on the **Email** page, and their answer comes back to your sign-in email. Each reply stays listed under the note, which is marked "replied".
+- If sending fails, or Email isn't set up yet, your text is kept, so nothing is lost. Pressing Send twice sends one email.
+- Deleting a note can be undone from the message that follows. Older notes that had an email typed into "How to reach you" can be answered too.
+- Visitors' emails are only used for these replies and are not part of the System backup.
 
 ## Install as an app (PWA)
 
@@ -134,7 +143,7 @@ Open http://localhost:8080, and http://localhost:8080/super-admin (on this local
 ## Checks
 
 ```bash
-php tools/smoke-test.php                        # renders every mood, checks private paths, sign-in, password reset and the theme schedule
+php tools/smoke-test.php                        # renders every mood, checks private paths, sign-in, password reset, the theme schedule and note replies
 npx --yes html-validate@9 smoke-output/*.html   # validates the rendered HTML
 ```
 CI runs both, plus PHP and JavaScript syntax checks, before every deploy.

@@ -9,7 +9,7 @@ $hasPassword = $m['password'] !== '';
     <?= Auth::csrfField() ?>
     <input type="hidden" name="action" value="email.save">
     <h2><?= F::icon('send') ?> Sending email <?= $ready ? '<em class="pill pill--muted">ready</em>' : '<em class="pill">not set up</em>' ?></h2>
-    <p class="muted">The site uses this only for password-reset links, email confirmations and test messages. InfinityFree blocks normal PHP mail, so it signs in to an email account of yours — like an email app would.</p>
+    <p class="muted">The site uses this for password-reset links, email confirmations, test messages and your replies to visitor notes (Notes inbox). InfinityFree blocks normal PHP mail, so it signs in to an email account of yours — like an email app would.</p>
 
     <div class="presets" role="group" aria-label="Quick setup">
 <?php foreach (Mailer::PRESETS as $id => $preset): ?>

@@ -32,7 +32,10 @@ final class Admin
         return self::NAV[$key][0] ?? $key;
     }
 
-    /** @return array{0:string,1:string,2:string} */
+    /**
+     * @return array{0:string,1:string,2:string,3?:array} [flash type, message, page to return to,
+     *         extras such as ['undo' => action]]
+     */
     public static function handle(string $action, array $in): array
     {
         $method = 'a' . str_replace(' ', '', ucwords(str_replace(['.', '-'], ' ', $action)));
@@ -274,34 +277,79 @@ final class Admin
         return ['ok', 'That mood is back to its original look.', 'design&edit=' . rawurlencode($tpl)];
     }
 
-    /** Theme schedule: rows in priority order; empty rows and ticked "remove" rows are dropped. */
-    private static function aScheduleSave(array $in): array
+    /**
+     * One schedule rule from form fields (template, label, from, to, start, end, days[],
+     * yearly, enabled), or null without a valid theme. Dates in the wrong order are swapped.
+     */
+    private static function scheduleRule(array $r, string $id = ''): ?array
     {
+        if (!Theme::exists((string) ($r['template'] ?? ''))) {
+            return null;
+        }
         $date = static fn ($v): string => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $v) && strtotime((string) $v) !== false ? (string) $v : '';
         $time = static fn ($v): string => preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string) $v) ? (string) $v : '';
+        [$from, $to] = [$date($r['from'] ?? ''), $date($r['to'] ?? '')];
+        if ($from !== '' && $to !== '' && empty($r['yearly']) && $to < $from) {
+            [$from, $to] = [$to, $from];
+        }
+        $days = array_values(array_unique(array_filter(array_map('intval', (array) ($r['days'] ?? [])), static fn ($d) => $d >= 1 && $d <= 7)));
+        sort($days);
+        return [
+            'id' => preg_match('/^[a-z0-9]{6,16}$/', $id) ? $id : random_id(8),
+            'enabled' => !empty($r['enabled']),
+            'template' => (string) $r['template'],
+            'label' => clean_text($r['label'] ?? '', 40),
+            'from' => $from,
+            'to' => $to,
+            'yearly' => !empty($r['yearly']),
+            'start' => $time($r['start'] ?? ''),
+            'end' => $time($r['end'] ?? ''),
+            'days' => count($days) === 7 ? [] : $days,
+        ];
+    }
+
+    /** Rule name for messages: its label, else its theme ("🌙 Noir"). */
+    private static function ruleName(array $rule): string
+    {
+        $t = Theme::TEMPLATES[$rule['template']] ?? ['emoji' => '', 'label' => $rule['template']];
+        return ($rule['label'] ?? '') !== '' ? (string) $rule['label'] : trim($t['emoji'] . ' ' . $t['label']);
+    }
+
+    /** Back to the schedule, keeping the theme whose look is open in the editor. */
+    private static function scheduleBack(array $in): string
+    {
+        $edit = (string) ($in['edit'] ?? '');
+        return 'design' . (Theme::exists($edit) ? '&edit=' . rawurlencode($edit) : '') . '#schedule';
+    }
+
+    /** @return array{0:array,1:int} [rules, position of $id or -1] */
+    private static function scheduleFind(string $id): array
+    {
+        $rules = array_values(array_filter((array) (Store::get('design')['schedule'] ?? []), 'is_array'));
+        foreach ($rules as $i => $r) {
+            if (($r['id'] ?? '') === $id) {
+                return [$rules, $i];
+            }
+        }
+        return [$rules, -1];
+    }
+
+    private static function scheduleStore(array $rules, string $audit): void
+    {
+        $design = (array) Store::get('design');
+        $design['schedule'] = array_slice(array_values($rules), 0, 20);
+        Store::set('design', $design);
+        Auth::audit('schedule.' . $audit, count($design['schedule']) . ' rule(s)');
+    }
+
+    /** Theme schedule as one form (all rules at once): rows in priority order; empty and "remove" rows are dropped. */
+    private static function aScheduleSave(array $in): array
+    {
         $rules = [];
         foreach ((array) ($in['rules'] ?? []) as $pos => $r) {
-            if (!is_array($r) || !empty($r['remove']) || !Theme::exists((string) ($r['template'] ?? ''))) {
-                continue;
+            if (is_array($r) && empty($r['remove']) && ($rule = self::scheduleRule($r, (string) ($r['id'] ?? ''))) !== null) {
+                $rules[(int) $pos] = $rule;
             }
-            [$from, $to] = [$date($r['from'] ?? ''), $date($r['to'] ?? '')];
-            if ($from !== '' && $to !== '' && empty($r['yearly']) && $to < $from) {
-                [$from, $to] = [$to, $from];
-            }
-            $days = array_values(array_unique(array_filter(array_map('intval', (array) ($r['days'] ?? [])), static fn ($d) => $d >= 1 && $d <= 7)));
-            sort($days);
-            $rules[(int) $pos] = [
-                'id' => preg_match('/^[a-z0-9]{6,16}$/', (string) ($r['id'] ?? '')) ? (string) $r['id'] : random_id(8),
-                'enabled' => !empty($r['enabled']),
-                'template' => (string) $r['template'],
-                'label' => clean_text($r['label'] ?? '', 40),
-                'from' => $from,
-                'to' => $to,
-                'yearly' => !empty($r['yearly']),
-                'start' => $time($r['start'] ?? ''),
-                'end' => $time($r['end'] ?? ''),
-                'days' => count($days) === 7 ? [] : $days,
-            ];
         }
         if (preg_match('/^(\d+):(up|down)$/', (string) ($in['move'] ?? ''), $m) && isset($rules[$m[1]])) {
             $keys = array_keys($rules);
@@ -312,11 +360,100 @@ final class Admin
                 $rules = array_combine($keys, array_map(static fn ($k) => $rules[$k], $keys));
             }
         }
-        $design = (array) Store::get('design');
-        $design['schedule'] = array_slice(array_values($rules), 0, 20);
-        Store::set('design', $design);
-        Auth::audit('schedule.save', count($design['schedule']) . ' rule(s)');
-        return ['ok', $design['schedule'] ? 'Theme schedule saved. 🗓️' : 'Schedule cleared — the default theme shows all the time.', 'design#schedule'];
+        self::scheduleStore($rules, 'save');
+        return ['ok', $rules ? 'Theme schedule saved. 🗓️' : 'Schedule cleared — the default theme shows all the time.', self::scheduleBack($in)];
+    }
+
+    private static function aScheduleAdd(array $in): array
+    {
+        $rule = self::scheduleRule($in);
+        if ($rule === null) {
+            return ['error', 'Choose which theme the rule should show.', self::scheduleBack($in)];
+        }
+        [$rules] = self::scheduleFind('');
+        if (count($rules) >= 20) {
+            return ['error', 'That’s 20 rules already — remove one first.', self::scheduleBack($in)];
+        }
+        $rules[] = $rule;
+        self::scheduleStore($rules, 'add');
+        return ['ok', 'Rule added: ' . self::ruleName($rule) . ' · ' . Theme::describeRule($rule) . '.', self::scheduleBack($in)];
+    }
+
+    private static function aScheduleUpdate(array $in): array
+    {
+        [$rules, $i] = self::scheduleFind((string) ($in['id'] ?? ''));
+        if ($i < 0) {
+            return ['error', 'That rule is no longer there.', self::scheduleBack($in)];
+        }
+        $rule = self::scheduleRule($in, (string) $rules[$i]['id']);
+        if ($rule === null) {
+            return ['error', 'Choose which theme the rule should show.', self::scheduleBack($in)];
+        }
+        $rules[$i] = $rule;
+        self::scheduleStore($rules, 'update');
+        return ['ok', 'Rule saved: ' . self::ruleName($rule) . '.', self::scheduleBack($in)];
+    }
+
+    private static function aScheduleToggle(array $in): array
+    {
+        [$rules, $i] = self::scheduleFind((string) ($in['id'] ?? ''));
+        if ($i < 0) {
+            return ['error', 'That rule is no longer there.', self::scheduleBack($in)];
+        }
+        $rules[$i]['enabled'] = empty($rules[$i]['enabled']);
+        self::scheduleStore($rules, 'toggle');
+        return ['ok', self::ruleName($rules[$i]) . ($rules[$i]['enabled'] ? ' is on.' : ' is off.'), self::scheduleBack($in)];
+    }
+
+    private static function aScheduleMove(array $in): array
+    {
+        [$rules, $i] = self::scheduleFind((string) ($in['id'] ?? ''));
+        $j = ($in['dir'] ?? '') === 'up' ? $i - 1 : $i + 1;
+        if ($i < 0 || !isset($rules[$j])) {
+            return ['quiet', '', self::scheduleBack($in)];
+        }
+        [$rules[$i], $rules[$j]] = [$rules[$j], $rules[$i]];
+        self::scheduleStore($rules, 'move');
+        return ['ok', '', self::scheduleBack($in)];
+    }
+
+    private static function aScheduleDelete(array $in): array
+    {
+        [$rules, $i] = self::scheduleFind((string) ($in['id'] ?? ''));
+        if ($i < 0) {
+            return ['quiet', '', self::scheduleBack($in)];
+        }
+        $rule = $rules[$i];
+        array_splice($rules, $i, 1);
+        self::scheduleStore($rules, 'delete');
+        self::stash('schedule.undo', ['rules' => [$rule], 'at' => $i]);
+        return ['ok', 'Removed: ' . self::ruleName($rule) . '.', self::scheduleBack($in), ['undo' => 'schedule.undo']];
+    }
+
+    private static function aScheduleClear(array $in): array
+    {
+        [$rules] = self::scheduleFind('');
+        if (!$rules) {
+            return ['quiet', '', self::scheduleBack($in)];
+        }
+        self::scheduleStore([], 'clear');
+        self::stash('schedule.undo', ['rules' => $rules, 'at' => 0]);
+        return ['ok', count($rules) === 1 ? 'The rule was removed — the default theme shows all the time.' : 'All ' . count($rules) . ' rules removed — the default theme shows all the time.', self::scheduleBack($in), ['undo' => 'schedule.undo']];
+    }
+
+    private static function aScheduleUndo(array $in): array
+    {
+        $data = self::unstash('schedule.undo');
+        $back = array_values(array_filter((array) ($data['rules'] ?? []), 'is_array'));
+        if (!$back) {
+            return ['error', 'There is nothing to undo any more.', self::scheduleBack($in)];
+        }
+        [$rules] = self::scheduleFind('');
+        $ids = array_column($rules, 'id');
+        $back = array_values(array_filter($back, static fn ($r) => !in_array($r['id'] ?? '', $ids, true)));
+        array_splice($rules, max(0, min(count($rules), (int) ($data['at'] ?? 0))), 0, $back);
+        self::scheduleStore($rules, 'undo');
+        return ['ok', count($back) === 1 ? 'Rule restored.' : count($back) . ' rules restored.', self::scheduleBack($in)];
     }
 
     /* -------------------------------------------------------------- companion */
@@ -452,8 +589,105 @@ final class Admin
 
     private static function aNoteDelete(array $in): array
     {
-        Db::query('DELETE FROM {notes} WHERE id = ?', [(int) ($in['id'] ?? 0)]);
-        return ['quiet', 'Note deleted.', 'notes'];
+        $id = (int) ($in['id'] ?? 0);
+        $note = Db::one('SELECT * FROM {notes} WHERE id = ?', [$id]);
+        if ($note === null) {
+            return ['quiet', '', 'notes'];
+        }
+        $replies = Db::all('SELECT * FROM {note_replies} WHERE note_id = ?', [$id]);
+        Db::query('DELETE FROM {note_replies} WHERE note_id = ?', [$id]);
+        Db::query('DELETE FROM {notes} WHERE id = ?', [$id]);
+        unset($_SESSION['reply_draft'][$id]);
+        self::stash('note.undo', ['note' => $note, 'replies' => $replies]);
+        return ['quiet', 'Note deleted.', 'notes', ['undo' => 'note.undo']];
+    }
+
+    private static function aNoteUndo(array $in): array
+    {
+        $data = self::unstash('note.undo');
+        if (!is_array($data['note'] ?? null)) {
+            return ['error', 'There is nothing to undo any more.', 'notes'];
+        }
+        Db::insert('notes', $data['note']);
+        foreach ((array) ($data['replies'] ?? []) as $reply) {
+            Db::insert('note_replies', $reply);
+        }
+        return ['quiet', 'Note restored.', 'notes#note-' . (int) $data['note']['id']];
+    }
+
+    /** The subject a reply starts with: "Re: your note to Yuneesha". */
+    public static function replySubject(array $site): string
+    {
+        $first = plain((string) ($site['identity']['firstName'] ?? ''));
+        return 'Re: your note' . ($first !== '' ? ' to ' . $first : '');
+    }
+
+    /**
+     * Answer a visitor note by email (notes that came with an email only). The visitor sees it
+     * from the Email page's sender; their answer goes to the signed-in owner's email. If the
+     * message can't be sent, the typed reply is kept for the next try.
+     */
+    private static function aNoteReply(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        $back = 'notes#note-' . $id;
+        $note = Db::one('SELECT * FROM {notes} WHERE id = ?', [$id]);
+        if ($note === null) {
+            return ['error', 'That note is no longer there.', 'notes'];
+        }
+        $to = Auth::normalizeEmail($note['email'] ?? '');
+        if ($to === '') {
+            return ['error', 'This note came without an email address, so it can’t be answered by email.', $back];
+        }
+        $draft = [
+            'subject' => clean_text($in['subject'] ?? '', 150),
+            'body' => clean_text($in['body'] ?? '', 5000, true),
+            'quote' => !empty($in['quote']),
+        ];
+        $keep = static function (string $message) use ($id, $draft, $back): array {
+            $_SESSION['reply_draft'][$id] = $draft;
+            return ['error', $message, $back];
+        };
+        if (mb_strlen($draft['body']) < 2) {
+            return $keep('Write your reply first.');
+        }
+        if (!Mailer::configured()) {
+            return $keep('Email sending isn’t set up yet — set it up on the Email page. Your reply is kept here.');
+        }
+        $subject = $draft['subject'] !== '' ? $draft['subject'] : self::replySubject(Store::snapshot());
+        $again = (int) Db::value('SELECT COUNT(*) FROM {note_replies} WHERE note_id = ? AND body = ? AND created_at > ?', [$id, $draft['body'], time() - 300]);
+        if ($again > 0) {
+            unset($_SESSION['reply_draft'][$id]);
+            return ['quiet', 'That reply was already sent.', $back];
+        }
+        $user = (array) Auth::user();
+        [$text, $html] = Mailer::replyMail($draft['body'], $note, $draft['quote']);
+        [$sent, $error] = Mailer::send($to, $subject, $text, $html, ['replyTo' => (string) ($user['email'] ?? ''), 'personal' => true]);
+        if (!$sent) {
+            return $keep('The reply was not sent: ' . rtrim($error, '.') . '. Your text is kept — try again.');
+        }
+        Db::insert('note_replies', ['note_id' => $id, 'admin_id' => (int) ($user['id'] ?? 0), 'to_email' => $to, 'subject' => $subject, 'body' => $draft['body'], 'created_at' => time()]);
+        Db::update('notes', ['replied_at' => time(), 'is_read' => 1], 'id = :id', ['id' => $id]);
+        unset($_SESSION['reply_draft'][$id]);
+        Auth::audit('note.reply', 'note #' . $id);
+        return ['quiet', 'Reply sent to ' . $to . ' ✉️', $back];
+    }
+
+    /* -------------------------------------------------------------------- undo */
+    /** Keep what was just removed for 10 minutes, so the flash message can offer "Undo". */
+    private static function stash(string $action, array $data): void
+    {
+        $_SESSION['undo'] = ['action' => $action, 'data' => $data, 'at' => time()];
+    }
+
+    private static function unstash(string $action): ?array
+    {
+        $undo = $_SESSION['undo'] ?? null;
+        unset($_SESSION['undo']);
+        if (!is_array($undo) || ($undo['action'] ?? '') !== $action || time() - (int) ($undo['at'] ?? 0) > 600) {
+            return null;
+        }
+        return (array) ($undo['data'] ?? []);
     }
 
     /* ---------------------------------------------------------------- account */

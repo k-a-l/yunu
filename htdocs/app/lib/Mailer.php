@@ -1,7 +1,7 @@
 <?php
 /**
- * Outgoing email for the dashboard only: password-reset links, email confirmations and test
- * messages. InfinityFree blocks PHP mail() and every outgoing SMTP port except 587, so the
+ * Outgoing email for the dashboard only: password-reset links, email confirmations, test
+ * messages and the owner's replies to visitor notes. InfinityFree blocks PHP mail() and every outgoing SMTP port except 587, so the
  * default is an external SMTP account on port 587 with STARTTLS (Gmail with an App Password,
  * Brevo, Outlook, Zoho …). Settings live in the dashboard; the password is stored encrypted.
  */
@@ -56,8 +56,12 @@ final class Mailer
         return Auth::normalizeEmail($s['fromEmail'] !== '' ? $s['fromEmail'] : $s['username']);
     }
 
-    /** @return array{0:bool,1:string} [sent?, error message for the dashboard] */
-    public static function send(string $to, string $subject, string $text, string $html = ''): array
+    /**
+     * @param array{replyTo?:string,personal?:bool} $opts replyTo: where answers go; personal: a
+     *        message written by the owner (no "auto-generated" header).
+     * @return array{0:bool,1:string} [sent?, error message for the dashboard]
+     */
+    public static function send(string $to, string $subject, string $text, string $html = '', array $opts = []): array
     {
         $to = Auth::normalizeEmail($to);
         if ($to === '') {
@@ -66,22 +70,72 @@ final class Mailer
         $subject = trim(preg_replace('/[\r\n]+/', ' ', $subject));
         $s = self::settings();
         $from = self::fromAddress($s);
-        $site = plain(Store::get('identity')['displayName'] ?? 'Website');
-        $fromName = $s['fromName'] !== '' ? $s['fromName'] : $site;
+        $fromName = self::fromName($s);
+        $replyTo = Auth::normalizeEmail($opts['replyTo'] ?? '');
+        if ($replyTo === $from) {
+            $replyTo = '';
+        }
+        $personal = !empty($opts['personal']);
         try {
             if (self::driver() === 'log') {
-                self::log($to, $subject, $text);
+                self::log($to, $subject, $text, $replyTo);
                 return [true, ''];
             }
             if (!self::configured()) {
                 return [false, 'Email sending is not set up yet (Dashboard → Email).'];
             }
-            self::smtp($s, $from, $to, self::compose($from, $fromName, $to, $subject, $text, $html));
+            self::smtp($s, $from, $to, self::compose($from, $fromName, $to, $subject, $text, $html, $replyTo, $personal));
             return [true, ''];
         } catch (Throwable $e) {
             yd_log('error', 'mail to ' . substr(hash('sha256', $to), 0, 8) . ': ' . $e->getMessage());
             return [false, $e->getMessage()];
         }
+    }
+
+    /** "Name <address>" that visitors see as the sender, or '' when email isn't set up. */
+    public static function senderLine(): string
+    {
+        if (self::driver() === 'log') {
+            return 'test mode — messages are written to storage/logs/mail.log';
+        }
+        $s = self::settings();
+        $from = self::fromAddress($s);
+        return $from === '' ? '' : self::fromName($s) . ' <' . $from . '>';
+    }
+
+    private static function fromName(array $s): string
+    {
+        return $s['fromName'] !== '' ? $s['fromName'] : plain(Store::get('identity')['displayName'] ?? 'Website');
+    }
+
+    /**
+     * The owner's reply to a visitor note: the reply, a signature and the original note quoted
+     * below, plus one line saying why the visitor gets this email.
+     * @return array{0:string,1:string} [plain text, html]
+     */
+    public static function replyMail(string $reply, array $note, bool $quote = true): array
+    {
+        $site = plain(Store::get('identity')['displayName'] ?? 'Website');
+        $url = site_url();
+        $host = (string) (parse_url($url, PHP_URL_HOST) ?: $url);
+        $when = date('j M Y', (int) ($note['created_at'] ?? time()));
+        $why = 'You are getting this because you left a note with your email on ' . $host . '.';
+        $text = $reply . "\n\n— " . $site . "\n" . $url;
+        if ($quote) {
+            $text .= "\n\n----------\nYou wrote on " . $when . ":\n> " . str_replace("\n", "\n> ", (string) ($note['message'] ?? ''));
+        }
+        $text .= "\n\n" . $why;
+        $html = '<!doctype html><html><body style="margin:0;background:#fff5f8;font-family:Arial,Helvetica,sans-serif;color:#4a2b38">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff5f8;padding:32px 12px"><tr><td align="center">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:18px;padding:30px 28px;text-align:left">'
+            . '<tr><td style="font-size:16px;line-height:1.65;color:#4a2b38">' . nl2br(e($reply)) . '</td></tr>'
+            . '<tr><td style="padding-top:18px;font-size:15px;line-height:1.5;color:#6b4a58">— ' . e($site) . '<br><a href="' . e($url) . '" style="color:#d9467a">' . e($host) . '</a></td></tr>';
+        if ($quote) {
+            $html .= '<tr><td style="padding-top:22px"><div style="border-left:3px solid #f3b6cb;background:#fff7fa;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.6;color:#7a5868">'
+                . '<div style="font-size:12px;color:#9a6f81;padding-bottom:6px">You wrote on ' . e($when) . ':</div>' . nl2br(e((string) ($note['message'] ?? ''))) . '</div></td></tr>';
+        }
+        $html .= '</table><p style="font-size:12px;color:#b08a99;max-width:520px">' . e($why) . '</p></td></tr></table></body></html>';
+        return [$text, $html];
     }
 
     /**
@@ -106,11 +160,11 @@ final class Mailer
 
     /* ------------------------------------------------------------------ internals */
 
-    private static function log(string $to, string $subject, string $text): void
+    private static function log(string $to, string $subject, string $text, string $replyTo = ''): void
     {
         $file = YD_STORAGE . '/logs/mail.log';
         ensure_dir(dirname($file));
-        file_put_contents($file, '----- ' . date('c') . "\nTo: " . $to . "\nSubject: " . $subject . "\n\n" . $text . "\n", FILE_APPEND | LOCK_EX);
+        file_put_contents($file, '----- ' . date('c') . "\nTo: " . $to . ($replyTo !== '' ? "\nReply-To: " . $replyTo : '') . "\nSubject: " . $subject . "\n\n" . $text . "\n", FILE_APPEND | LOCK_EX);
     }
 
     private static function header(string $value): string
@@ -133,7 +187,7 @@ final class Mailer
         return $name . ' <' . $email . '>';
     }
 
-    private static function compose(string $from, string $fromName, string $to, string $subject, string $text, string $html): string
+    private static function compose(string $from, string $fromName, string $to, string $subject, string $text, string $html, string $replyTo = '', bool $personal = false): string
     {
         $host = (string) (parse_url(site_url(), PHP_URL_HOST) ?: 'localhost');
         $headers = [
@@ -143,8 +197,13 @@ final class Mailer
             'Subject: ' . self::header($subject),
             'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . $host . '>',
             'MIME-Version: 1.0',
-            'Auto-Submitted: auto-generated',
         ];
+        if ($replyTo !== '') {
+            $headers[] = 'Reply-To: <' . $replyTo . '>';
+        }
+        if (!$personal) {
+            $headers[] = 'Auto-Submitted: auto-generated';
+        }
         $part = static fn (string $type, string $body): string => 'Content-Type: ' . $type . '; charset=UTF-8' . "\r\n"
             . 'Content-Transfer-Encoding: base64' . "\r\n\r\n" . chunk_split(base64_encode($body), 76, "\r\n");
         if ($html === '') {

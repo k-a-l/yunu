@@ -1,10 +1,17 @@
 /**
- * admin.js — dashboard niceties: uploads with on-device resizing, drag-to-reorder,
- * focal points, the live design preview, key tests, QR codes and mascot previews.
+ * admin.js — the dashboard's behaviour.
+ * - Saving in place: every form saves without reloading the page. The server answers with the
+ *   next page (header X-YD-Url says where); the content is swapped, the message shows as a toast,
+ *   scroll position, open panels and other unsaved forms are kept. Ctrl/Cmd+S saves.
+ * - Back button, unsaved-changes warning, uploads with on-device resizing, drag-to-reorder,
+ *   focal points, the live design preview, key tests, QR codes, mascots, schedule presets and
+ *   the dashboard as an installable app.
+ * Everything inside <main> is set up by init(root), which runs again after every swap.
  */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const csrf = document.body.dataset.csrf || '';
+let csrf = document.body.dataset.csrf || '';
+const isShell = document.body.classList.contains('adm');
 
 async function api(action, data = {}, { form = null } = {}) {
   const res = await fetch(`/super-admin/api.php?action=${encodeURIComponent(action)}`, {
@@ -19,7 +26,7 @@ async function api(action, data = {}, { form = null } = {}) {
 }
 const debounce = (fn, ms) => { let t = 0; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-/* ------------------------------------------------------------ shell */
+/* ------------------------------------------------------------ shell (set up once) */
 const side = $('#side');
 const menuBtn = $('[data-menu]');
 menuBtn?.addEventListener('click', () => {
@@ -30,38 +37,252 @@ menuBtn?.addEventListener('click', () => {
 document.addEventListener('click', (e) => {
   if (side?.classList.contains('is-open') && !side.contains(e.target) && !menuBtn.contains(e.target)) side.classList.remove('is-open');
 });
-$$('[data-flash]').forEach((f) => {
-  $('[data-dismiss]', f)?.addEventListener('click', () => f.remove());
-  if (!f.classList.contains('flash--error')) setTimeout(() => f.remove(), 6000);
-});
-document.addEventListener('submit', (e) => {
-  const btn = e.submitter;
-  const msg = btn?.dataset.confirm || e.target.dataset.confirm;
-  if (msg && !confirm(msg)) e.preventDefault();
-});
-$$('input[type="range"]').forEach((r) => {
-  const out = r.closest('.fld')?.querySelector('output');
-  const sync = () => { if (out) out.textContent = r.value + (r.dataset.unit || ''); };
-  r.addEventListener('input', sync);
+
+// Back: to the previous dashboard page when there is one, otherwise the link's own target.
+document.addEventListener('click', (e) => {
+  const back = e.target.closest?.('[data-back]');
+  if (!back || e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) return;
+  let ref = null;
+  try { ref = new URL(document.referrer); } catch { /* no referrer */ }
+  if (ref && ref.origin === location.origin && ref.pathname.startsWith('/super-admin') && ref.pathname + ref.search !== location.pathname + location.search && history.length > 1) {
+    e.preventDefault();
+    history.back();
+  }
 });
 
-/* ------------------------------------------------------------ mascots & QR */
-const mascots = $$('[data-mascot]');
-if (mascots.length) {
-  import('/assets/js/buddy.js').then(({ mascot }) => mascots.forEach((el) => { el.innerHTML = mascot(el.dataset.mascot); })).catch(() => {});
+/* Messages (toasts): disappear by themselves unless they report a problem. */
+function initFlash(el) {
+  const close = () => { el.classList.add('is-leaving'); setTimeout(() => el.remove(), 260); };
+  $('[data-dismiss]', el)?.addEventListener('click', close);
+  if (el.classList.contains('flash--error')) return;
+  let t = setTimeout(close, $('.flash__undo', el) ? 10000 : 5000);
+  const pause = () => clearTimeout(t);
+  const resume = () => { clearTimeout(t); t = setTimeout(close, 4000); };
+  el.addEventListener('mouseenter', pause);
+  el.addEventListener('mouseleave', resume);
+  el.addEventListener('focusin', pause);
+  el.addEventListener('focusout', resume);
 }
-const qrs = $$('[data-qr]');
-if (qrs.length) {
-  import('/assets/js/qrcode.js').then(({ QrCode, ECC }) => {
-    qrs.forEach((el) => {
-      try {
-        const qr = QrCode.encodeText(el.dataset.qr, ECC.M);
-        const n = qr.size + 8;
-        el.innerHTML = `<svg viewBox="0 0 ${n} ${n}" role="img" aria-label="QR code"><rect width="${n}" height="${n}" fill="#fff"/><path d="${qr.toPathData(4)}" fill="#3b2431" shape-rendering="crispEdges"/></svg>`;
-      } catch { el.textContent = ''; }
-    });
+function toast(type, message, link = null) {
+  $$('[data-flash]').forEach((f) => f.remove());
+  const el = document.createElement('div');
+  el.className = `flash flash--${type === 'error' ? 'error' : 'ok'}`;
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  el.dataset.flash = '';
+  el.innerHTML = `<svg class="ai" aria-hidden="true" focusable="false"><use href="#a-${type === 'error' ? 'warn' : 'check'}"/></svg> <span class="flash__msg"></span>${link ? '<a class="btn btn--sm flash__link" target="_blank" rel="noopener"></a>' : ''}<button class="flash__x" type="button" aria-label="Dismiss" data-dismiss>×</button>`;
+  $('.flash__msg', el).textContent = message;
+  if (link) { const a = $('.flash__link', el); a.href = link.href; a.textContent = link.text; }
+  ($('#adm-main') || document.body).before(el);
+  initFlash(el);
+}
+$$('[data-flash]').forEach(initFlash);
+
+/* ------------------------------------------------------------ unsaved changes */
+// Read form attributes with getAttribute: our forms have an <input name="action">, which hides
+// form.action (and a field could hide form.method or form.target the same way).
+const methodOf = (f) => (f.getAttribute('method') || 'get').toLowerCase();
+const urlOf = (f) => new URL(f.getAttribute('action') || location.href, location.href);
+const dirty = new Set();
+let leaving = false;
+const markDirty = (e) => {
+  const form = e.target.form || e.target.closest?.('form');
+  if (form && methodOf(form) === 'post' && !form.hasAttribute('data-clean') && e.target.name && e.target.name !== '_csrf') dirty.add(form);
+};
+document.addEventListener('input', markDirty);
+document.addEventListener('change', markDirty);
+addEventListener('beforeunload', (e) => {
+  if (leaving || ![...dirty].some((f) => f.isConnected)) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+/* ------------------------------------------------------------ saving in place */
+const mainEl = () => $('#adm-main');
+const actionOf = (f) => $('[name="action"]', f)?.value || '';
+const idOf = (f) => $('input[name="id"]', f)?.value || '';
+/** A form's identity that survives a swap: its action, its record id and its position. */
+function formKey(f, root = mainEl() || document) {
+  const same = $$('form', root).filter((x) => actionOf(x) === actionOf(f) && idOf(x) === idOf(f));
+  return `${actionOf(f)}|${idOf(f)}|${same.indexOf(f)}`;
+}
+const findForm = (key, root) => $$('form', root).find((f) => formKey(f, root) === key) || null;
+function detailsKey(d, root = mainEl()) {
+  const host = d.closest('[id]');
+  const scope = host && host !== root && root.contains(host) ? host : root;
+  return `${scope === root ? '' : host.id}#${$$('details', scope).indexOf(d)}`;
+}
+const readFields = (f) => [...f.elements]
+  .filter((el) => el.name && !['_csrf', 'action', 'id'].includes(el.name) && !['file', 'submit', 'button', 'reset', 'image'].includes(el.type))
+  .map((el) => ({ name: el.name, type: el.type, value: el.value, checked: el.checked, multi: el.multiple ? [...el.selectedOptions].map((o) => o.value) : null }));
+function writeFields(f, fields) {
+  const seen = new Map();
+  for (const v of fields) {
+    const k = `${v.name}\u0000${v.type}`;
+    const n = seen.get(k) || 0;
+    seen.set(k, n + 1);
+    const el = [...f.elements].filter((x) => x.name === v.name && x.type === v.type)[n];
+    if (!el) continue;
+    if (v.type === 'checkbox' || v.type === 'radio') el.checked = v.checked;
+    else if (v.multi) [...el.options].forEach((o) => { o.selected = v.multi.includes(o.value); });
+    else el.value = v.value;
+  }
+}
+
+/** What to keep across a swap: unsaved forms, open panels and focus. */
+function capture(submitted) {
+  const main = mainEl();
+  const focused = document.activeElement;
+  let focus = null;
+  if (focused && main?.contains(focused)) {
+    const f = focused.form || focused.closest('form');
+    focus = focused.id ? { id: focused.id } : f ? { form: formKey(f), tag: focused.tagName, name: focused.name || '', value: focused.value || '' } : null;
+  }
+  return {
+    submitted: submitted ? formKey(submitted) : null,
+    forms: [...dirty].filter((f) => f.isConnected && main?.contains(f)).map((f) => ({ key: formKey(f), fields: readFields(f), isSubmitted: f === submitted })),
+    open: main ? $$('details[open]', main).map((d) => ({ key: detailsKey(d, main), withSubmitted: !!submitted && d.contains(submitted) })) : [],
+    focus,
+    page: location.pathname + location.search,
+  };
+}
+function restore(state, main, failed) {
+  for (const s of state.forms) {
+    if (s.isSubmitted && !failed) continue;
+    const f = findForm(s.key, main);
+    if (!f) continue;
+    writeFields(f, s.fields);
+    dirty.add(f);
+    for (let d = f.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+  }
+  const keys = state.open.filter((o) => failed || !o.withSubmitted).map((o) => o.key);
+  $$('details', main).forEach((d) => { if (keys.includes(detailsKey(d, main))) d.open = true; });
+  let target = null;
+  if (state.focus?.id) target = document.getElementById(state.focus.id);
+  else if (state.focus?.form) {
+    const f = findForm(state.focus.form, main);
+    if (f) target = [...f.elements].find((x) => x.tagName === state.focus.tag && (x.name || '') === state.focus.name && (x.value || '') === state.focus.value) || $('button[type="submit"], button:not([type])', f);
+  }
+  if (!target || target.disabled) target = $('[data-flash] .flash__undo button');
+  if (target) target.focus({ preventScroll: true });
+  else if (state.submitted) { main.setAttribute('tabindex', '-1'); main.focus({ preventScroll: true }); }
+}
+
+/**
+ * Show a dashboard page the server sent back: 'ok', or why not — 'signed-out' (the sign-in
+ * page came back) or 'other' (e.g. the host's browser check). Nothing is changed then, so
+ * whatever was typed stays on the page.
+ */
+function apply(html, url, state) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const next = doc.getElementById('adm-main');
+  if (!next || !doc.body.classList.contains('adm')) return $('input[name="password"]', doc) ? 'signed-out' : 'other';
+  const token = doc.body.dataset.csrf || '';
+  if (token && token !== csrf) {
+    csrf = token;
+    document.body.dataset.csrf = token;
+    $$('input[name="_csrf"]').forEach((i) => { i.value = token; });
+  }
+  document.title = doc.title;
+  document.body.dataset.page = doc.body.dataset.page || '';
+  for (const sel of ['[data-top-lead]', '.side__nav']) {
+    const mine = $(sel);
+    const theirs = $(sel, doc);
+    if (mine && theirs) mine.replaceWith(theirs);
+  }
+  $$('[data-flash]').forEach((f) => f.remove());
+  mainEl().replaceWith(next);
+  const flash = $('[data-flash]', doc);
+  if (flash) { next.before(flash); initFlash(flash); }
+  const target = new URL(url, location.href);
+  history.replaceState(history.state, '', target.pathname + target.search + target.hash);
+  if (state) restore(state, next, !!flash?.classList.contains('flash--error'));
+  init(next);
+  syncInstall();
+  if (!state || state.page !== target.pathname + target.search) {
+    const anchor = target.hash ? document.getElementById(decodeURIComponent(target.hash.slice(1))) : null;
+    if (anchor) anchor.scrollIntoView({ block: 'start' }); else scrollTo(0, 0);
+  }
+  return 'ok';
+}
+
+function busy(form, btn, on) {
+  form.classList.toggle('is-saving', on);
+  if (on) form.setAttribute('aria-busy', 'true'); else form.removeAttribute('aria-busy');
+  $$('button[type="submit"], button:not([type]), input[type="submit"]', form).forEach((b) => {
+    if (on) { b.dataset.ydWas = b.disabled ? '1' : ''; b.disabled = true; } else { b.disabled = b.dataset.ydWas === '1'; delete b.dataset.ydWas; }
   });
+  btn?.classList.toggle('is-busy', on);
+  document.documentElement.classList.toggle('is-saving', on);
 }
+
+async function save(form, btn) {
+  if (form.classList.contains('is-saving')) return;
+  if (navigator.onLine === false) {
+    toast('error', 'You’re offline, so nothing was saved. Your changes are still here — save again once you’re back online.');
+    return;
+  }
+  let fd;
+  try { fd = btn ? new FormData(form, btn) : new FormData(form); } catch { fd = new FormData(form); }
+  if (btn?.name && !fd.has(btn.name)) fd.append(btn.name, btn.value);
+  const state = capture(form);
+  busy(form, btn, true);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 45000);
+  try {
+    const res = await fetch(urlOf(form).href, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-YD-Ajax': '1' }, signal: ctl.signal });
+    if (res.status >= 500 && res.status !== 503) throw new Error(`The server had a problem (${res.status}), so nothing was saved. Please try again.`);
+    const html = await res.text();
+    const result = apply(html, res.headers.get('X-YD-Url') || res.url, state);
+    if (result === 'signed-out') {
+      busy(form, btn, false);
+      toast('error', 'You were signed out (a while without activity), so this wasn’t saved. Sign in again in a new tab — your changes stay here — then save again.', { href: '/super-admin/', text: 'Sign in' });
+      return;
+    }
+    if (result !== 'ok') throw new Error('The site sent back an unexpected page, so nothing was saved. Your changes are still here — try again in a moment.');
+    dirty.delete(form);
+    document.documentElement.classList.remove('is-saving');
+  } catch (err) {
+    busy(form, btn, false);
+    toast('error', err.name === 'AbortError' ? 'This is taking too long — check your connection and try again. Your changes are still here.'
+      : err instanceof TypeError ? 'Couldn’t reach the site — check your connection. Your changes are still here.' : err.message);
+  } finally { clearTimeout(timer); }
+}
+
+/** Reload the page content in place (after uploads), keeping unsaved forms and open panels. */
+async function refresh() {
+  const state = capture(null);
+  try {
+    const res = await fetch(location.href, { credentials: 'same-origin' });
+    if (!res.ok || apply(await res.text(), location.href, state) !== 'ok') throw new Error(String(res.status));
+  } catch { leaving = true; location.reload(); }
+}
+
+const inPlace = (form, btn) => isShell && 'DOMParser' in window && methodOf(form) === 'post' && !form.hasAttribute('data-full')
+  && !form.getAttribute('target') && !btn?.hasAttribute('formaction') && urlOf(form).origin === location.origin
+  && /^\/super-admin\/?(index\.php)?$/.test(urlOf(form).pathname);
+
+document.addEventListener('submit', (e) => {
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement)) return;
+  const btn = e.submitter || null;
+  const msg = btn?.dataset.confirm || form.dataset.confirm;
+  if (msg && !confirm(msg)) { e.preventDefault(); return; }
+  if (!inPlace(form, btn)) { if (methodOf(form) === 'post') leaving = true; return; }
+  e.preventDefault();
+  save(form, btn);
+});
+
+// Ctrl/Cmd+S saves the form you're typing in (or the only form with unsaved changes).
+document.addEventListener('keydown', (e) => {
+  if (!isShell || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+  const el = document.activeElement;
+  let form = el?.form && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ? el.form : null;
+  if (!form) { const open = [...dirty].filter((f) => f.isConnected); if (open.length === 1) form = open[0]; }
+  if (!form || methodOf(form) !== 'post') return;
+  e.preventDefault();
+  const submitter = [...form.elements].find((b) => (b.type === 'submit') && !b.disabled && !b.dataset.confirm);
+  if (submitter) form.requestSubmit(submitter); else form.requestSubmit();
+});
 
 /* ------------------------------------------------------------ uploads */
 async function decodeImage(file) {
@@ -126,10 +347,11 @@ function sendPhoto(file, onProgress, extra = {}) {
 
 const uploadLimit = (el) => Math.max(512 * 1024, Number(el?.dataset.maxBytes || 8e6) * 0.92);
 
-const drop = $('[data-upload]');
-if (drop) {
+function initUploads(root) {
+  const drop = $('[data-upload]', root);
+  if (!drop) return;
   const input = $('input[type="file"]', drop);
-  const list = $('[data-upload-list]');
+  const list = $('[data-upload-list]', root);
   drop.addEventListener('click', () => input.click());
   drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
@@ -162,13 +384,14 @@ if (drop) {
         state.className = 'is-bad';
       }
     }
-    if (okCount) setTimeout(() => location.reload(), 900);
+    if (okCount) setTimeout(() => { refresh().then(() => toast('ok', okCount === 1 ? 'Photo added ✨' : `${okCount} photos added ✨`)); }, 700);
   }
 }
 
 /* ------------------------------------------------------------ sortable photos */
-const sortable = $('[data-sortable]');
-if (sortable) {
+function initSortable(root) {
+  const sortable = $('[data-sortable]', root);
+  if (!sortable) return;
   let dragging = null;
   sortable.addEventListener('dragstart', (e) => {
     const li = e.target.closest('li[draggable]');
@@ -190,30 +413,41 @@ if (sortable) {
     if (!dragging) return;
     dragging.classList.remove('is-dragging');
     dragging = null;
-    try { await api(sortable.dataset.sortAction, { ids: $$('li[data-id]', sortable).map((li) => li.dataset.id) }); } catch (err) { alert(err.message); }
+    try {
+      await api(sortable.dataset.sortAction, { ids: $$('li[data-id]', sortable).map((li) => li.dataset.id) });
+      toast('ok', 'New order saved.');
+    } catch (err) { toast('error', err.message); }
   });
 }
 
 /* ------------------------------------------------------------ focal points */
-$$('[data-focal]').forEach((box) => {
-  const dot = $('.focal__dot', box);
-  const [fx, fy] = $$('input', box);
-  box.addEventListener('click', (e) => {
-    const r = box.getBoundingClientRect();
-    const x = Math.round(((e.clientX - r.left) / r.width) * 100);
-    const y = Math.round(((e.clientY - r.top) / r.height) * 100);
-    fx.value = String(Math.max(0, Math.min(100, x)));
-    fy.value = String(Math.max(0, Math.min(100, y)));
-    dot.style.left = `${fx.value}%`;
-    dot.style.top = `${fy.value}%`;
+function syncFocal(root) {
+  $$('[data-focal]', root).forEach((box) => {
+    const dot = $('.focal__dot', box);
+    const [fx, fy] = $$('input', box);
+    if (dot && fx && fy) { dot.style.left = `${fx.value}%`; dot.style.top = `${fy.value}%`; }
   });
-});
+}
+function initFocal(root) {
+  $$('[data-focal]', root).forEach((box) => {
+    const [fx, fy] = $$('input', box);
+    box.addEventListener('click', (e) => {
+      const r = box.getBoundingClientRect();
+      fx.value = String(Math.max(0, Math.min(100, Math.round(((e.clientX - r.left) / r.width) * 100))));
+      fy.value = String(Math.max(0, Math.min(100, Math.round(((e.clientY - r.top) / r.height) * 100))));
+      syncFocal(box.parentElement || box);
+      fx.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+  syncFocal(root);
+}
 
 /* ------------------------------------------------------------ rebuild sizes */
-const rebuild = $('[data-rebuild]');
-if (rebuild) {
-  const bar = $('[data-rebuild-progress]');
-  const out = $('[data-rebuild-out]');
+function initRebuild(root) {
+  const rebuild = $('[data-rebuild]', root);
+  if (!rebuild) return;
+  const bar = $('[data-rebuild-progress]', root);
+  const out = $('[data-rebuild-out]', root);
   if (rebuild.hasAttribute('data-autofocus')) rebuild.focus();
   rebuild.addEventListener('click', async () => {
     const ids = JSON.parse(rebuild.dataset.rebuild || '[]');
@@ -231,8 +465,9 @@ if (rebuild) {
 }
 
 /* ------------------------------------------------------------ design preview */
-const design = $('[data-design]');
-if (design) {
+function initDesign(root) {
+  const design = $('[data-design]', root);
+  if (!design) return;
   const frame = $('[data-preview]', design);
   const wrap = frame.parentElement;
   const map = { c_bg: '--bg', c_surface: '--surface', c_ink: '--ink', c_muted: '--muted', c_accent: '--accent', c_accent2: '--accent-2' };
@@ -313,45 +548,111 @@ if (design) {
   }));
 }
 
-/* ------------------------------------------------------------ chatbot */
-$$('[data-key-test]').forEach((btn) => btn.addEventListener('click', async () => {
-  const out = $(`[data-key-out="${btn.dataset.keyTest}"]`);
-  out.className = 'keys__out';
-  out.textContent = 'Asking…';
-  btn.disabled = true;
-  try {
-    const j = await api('companion.test', { id: btn.dataset.keyTest });
-    out.textContent = `It works! “${j.reply}”`;
-    out.classList.add('is-ok');
-  } catch (err) {
-    out.textContent = err.message;
-    out.classList.add('is-bad');
-  } finally { btn.disabled = false; }
-}));
-$('[data-voice-test]')?.addEventListener('click', () => {
-  if (!('speechSynthesis' in window)) { alert('This browser has no speech voices.'); return; }
-  const form = document.querySelector('[data-voice-test]').closest('form');
-  const name = form.elements.name?.value || 'Yunu';
-  const u = new SpeechSynthesisUtterance(`Hi! I'm ${name}. It's so nice to meet you!`);
-  u.pitch = parseFloat(form.elements.voice_pitch?.value || '1.25');
-  u.rate = parseFloat(form.elements.voice_rate?.value || '1');
-  const voices = speechSynthesis.getVoices();
-  const sweet = /(female|samantha|victoria|karen|moira|tessa|zira|aria|jenny|libby|sonia|serena|ava|allison|google uk english female)/i;
-  const v = voices.find((x) => x.lang?.startsWith('en') && sweet.test(x.name)) || voices.find((x) => x.lang?.startsWith('en'));
-  if (v) u.voice = v;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(u);
-});
+/* ------------------------------------------------------------ theme schedule: quick start */
+function initSchedule(root) {
+  $$('[data-schedule-add]', root).forEach((form) => {
+    const pad = (n) => String(n).padStart(2, '0');
+    const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const box = (name) => $(`input[type="checkbox"][name="${name}"]`, form);
+    $$('[data-preset]', form).forEach((chip) => chip.addEventListener('click', () => {
+      const today = new Date();
+      const inAWeek = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 6);
+      const p = { from: '', to: '', start: '', end: '', days: [], yearly: false, label: '' };
+      switch (chip.dataset.preset) {
+        case 'evening': Object.assign(p, { start: '19:00', end: '06:00', label: 'Evenings' }); break;
+        case 'weekend': Object.assign(p, { days: ['6', '7'], label: 'Weekend' }); break;
+        case 'days': Object.assign(p, { from: day(today), to: day(inAWeek) }); break;
+        case 'yearly': Object.assign(p, { from: day(today), to: day(today), yearly: true }); break;
+        default: break;
+      }
+      ['from', 'to', 'start', 'end'].forEach((n) => { if (form.elements[n]) form.elements[n].value = p[n]; });
+      $$('input[name="days[]"]', form).forEach((c) => { c.checked = p.days.includes(c.value); });
+      if (box('yearly')) box('yearly').checked = p.yearly;
+      const label = form.elements.label;
+      if (label && (label.value === '' || label.dataset.preset === label.value)) { label.value = p.label; label.dataset.preset = p.label; }
+      $$('[data-preset]', form).forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+      dirty.add(form);
+      const theme = form.elements.template;
+      (theme && !theme.value ? theme : p.from ? form.elements.from : label)?.focus();
+    }));
+  });
+}
 
-/* ------------------------------------------------------------ email presets */
-$$('[data-mail-preset]').forEach((b) => b.addEventListener('click', () => {
-  const f = b.closest('form');
-  if (!f) return;
-  f.elements.host.value = b.dataset.mailPreset;
-  f.elements.port.value = '587';
-  f.elements.secure.value = 'tls';
-  f.elements.username.focus();
-}));
+/* ------------------------------------------------------------ small things */
+function initMisc(root) {
+  $$('input[type="range"]', root).forEach((r) => {
+    const out = r.closest('.fld')?.querySelector('output');
+    const sync = () => { if (out) out.textContent = r.value + (r.dataset.unit || ''); };
+    r.addEventListener('input', sync);
+    sync();
+  });
+  const mascots = $$('[data-mascot]', root);
+  if (mascots.length) {
+    import('/assets/js/buddy.js').then(({ mascot }) => mascots.forEach((el) => { el.innerHTML = mascot(el.dataset.mascot); })).catch(() => {});
+  }
+  const qrs = $$('[data-qr]', root);
+  if (qrs.length) {
+    import('/assets/js/qrcode.js').then(({ QrCode, ECC }) => {
+      qrs.forEach((el) => {
+        try {
+          const qr = QrCode.encodeText(el.dataset.qr, ECC.M);
+          const n = qr.size + 8;
+          el.innerHTML = `<svg viewBox="0 0 ${n} ${n}" role="img" aria-label="QR code"><rect width="${n}" height="${n}" fill="#fff"/><path d="${qr.toPathData(4)}" fill="#3b2431" shape-rendering="crispEdges"/></svg>`;
+        } catch { el.textContent = ''; }
+      });
+    });
+  }
+  // Chatbot: test a key, hear the voice.
+  $$('[data-key-test]', root).forEach((btn) => btn.addEventListener('click', async () => {
+    const out = $(`[data-key-out="${btn.dataset.keyTest}"]`, root);
+    out.className = 'keys__out';
+    out.textContent = 'Asking…';
+    btn.disabled = true;
+    try {
+      const j = await api('companion.test', { id: btn.dataset.keyTest });
+      out.textContent = `It works! “${j.reply}”`;
+      out.classList.add('is-ok');
+    } catch (err) {
+      out.textContent = err.message;
+      out.classList.add('is-bad');
+    } finally { btn.disabled = false; }
+  }));
+  $('[data-voice-test]', root)?.addEventListener('click', (e) => {
+    if (!('speechSynthesis' in window)) { toast('error', 'This browser has no speech voices.'); return; }
+    const form = e.currentTarget.closest('form');
+    const name = form.elements.name?.value || 'Yunu';
+    const u = new SpeechSynthesisUtterance(`Hi! I'm ${name}. It's so nice to meet you!`);
+    u.pitch = parseFloat(form.elements.voice_pitch?.value || '1.25');
+    u.rate = parseFloat(form.elements.voice_rate?.value || '1');
+    const voices = speechSynthesis.getVoices();
+    const sweet = /(female|samantha|victoria|karen|moira|tessa|zira|aria|jenny|libby|sonia|serena|ava|allison|google uk english female)/i;
+    const v = voices.find((x) => x.lang?.startsWith('en') && sweet.test(x.name)) || voices.find((x) => x.lang?.startsWith('en'));
+    if (v) u.voice = v;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  });
+  // Email: fill in a provider's server.
+  $$('[data-mail-preset]', root).forEach((b) => b.addEventListener('click', () => {
+    const f = b.closest('form');
+    if (!f) return;
+    f.elements.host.value = b.dataset.mailPreset;
+    f.elements.port.value = '587';
+    f.elements.secure.value = 'tls';
+    dirty.add(f);
+    f.elements.username.focus();
+  }));
+}
+
+function init(root) {
+  initMisc(root);
+  initUploads(root);
+  initSortable(root);
+  initFocal(root);
+  initRebuild(root);
+  initDesign(root);
+  initSchedule(root);
+}
+init(document);
 
 /* ------------------------------------------------------------ dashboard as an app (PWA) */
 // <html data-app="on|off">: on every dashboard page, sign-in pages included. Missing (no database)
@@ -366,30 +667,40 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
   }
 }
-const installButtons = $$('[data-app-install]');
-const appState = $('[data-app-state]');
 const standaloneApp = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true;
-if (appState && standaloneApp) appState.textContent = 'You’re using the installed dashboard app right now ✨';
-if (pwaOn && installButtons.length && window.isSecureContext && !standaloneApp) {
-  const ua = navigator.userAgent;
-  const ios = /iP(hone|od|ad)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  const macSafari = !ios && /Macintosh/.test(ua) && /Version\/\d+.*Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS|OPR/.test(ua);
-  const howTo = $('[data-app-howto]');
-  let deferred = null;
-  const show = (on) => installButtons.forEach((b) => { b.hidden = !on; });
-  installButtons.forEach((b) => b.addEventListener('click', async () => {
+const ua = navigator.userAgent;
+const ios = /iP(hone|od|ad)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const macSafari = !ios && /Macintosh/.test(ua) && /Version\/\d+.*Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS|OPR/.test(ua);
+const canOffer = pwaOn && window.isSecureContext && !standaloneApp;
+let deferred = null;
+let installed = false;
+/** Show or hide every install button (top bar + App page) for the current state. */
+function syncInstall() {
+  const show = canOffer && !installed && (deferred !== null || ios || macSafari);
+  $$('[data-app-install]').forEach((b) => { b.hidden = !show; });
+  const state = $('[data-app-state]');
+  if (state && standaloneApp) state.textContent = 'You’re using the installed dashboard app right now ✨';
+  else if (state && installed) state.textContent = 'Installed — find the pink Dashboard icon on your home screen or desktop.';
+}
+if (canOffer) {
+  document.addEventListener('click', async (e) => {
+    const btn = e.target.closest?.('[data-app-install]');
+    if (!btn) return;
     if (deferred) {
       const prompt = deferred;
       deferred = null;
       prompt.prompt();
       const choice = await prompt.userChoice.catch(() => null);
-      if (choice?.outcome === 'accepted') show(false);
-    } else if (howTo) {
+      if (choice?.outcome === 'accepted') installed = true;
+      syncInstall();
+    } else {
+      const howTo = $('[data-app-howto]');
+      if (!howTo) return;
       $$('[data-howto]', howTo).forEach((list) => { list.hidden = list.dataset.howto !== (ios ? 'ios' : 'mac'); });
       if (typeof howTo.showModal === 'function') howTo.showModal(); else howTo.setAttribute('open', '');
     }
-  }));
-  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; show(true); });
-  addEventListener('appinstalled', () => { show(false); if (appState) appState.textContent = 'Installed — find the pink Dashboard icon on your home screen or desktop.'; });
-  if (ios || macSafari) show(true);
+  });
+  addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; syncInstall(); });
+  addEventListener('appinstalled', () => { installed = true; deferred = null; syncInstall(); });
 }
+syncInstall();

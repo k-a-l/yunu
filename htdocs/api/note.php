@@ -3,7 +3,8 @@
  * Visitor notes ("leave a little note"). InfinityFree disables mail(), so notes are stored in
  * the database and read in the dashboard inbox.
  *   GET  → a short-lived form token
- *   POST → { name, contact, message, website (honeypot), token }
+ *   POST → { name, email, contact, message, website (honeypot), token }
+ * The email is optional and only used by the owner to answer the note (Dashboard → Notes inbox).
  */
 define('YD', true);
 define('YD_API', true);
@@ -42,6 +43,11 @@ if (mb_strlen($message) < 2) {
 if (preg_match_all('~https?://~i', $message) > 2) {
     Http::json(['ok' => false, 'error' => 'Please keep links to a minimum.'], 422);
 }
+$emailIn = trim((string) ($in['email'] ?? ''));
+$email = Auth::normalizeEmail($emailIn);
+if ($emailIn !== '' && $email === '') {
+    Http::json(['ok' => false, 'error' => 'That email doesn’t look right — check it, or leave it empty.', 'field' => 'email'], 422);
+}
 
 $ip = Http::ipHash();
 if (!RateLimit::hit('note-ip10m:' . $ip, 3, 600) || !RateLimit::hit('note-ipday:' . $ip, 10, 86400) || !RateLimit::hit('note-all', 120, 86400)) {
@@ -50,6 +56,7 @@ if (!RateLimit::hit('note-ip10m:' . $ip, 3, 600) || !RateLimit::hit('note-ipday:
 
 Db::insert('notes', [
     'name' => clean_text($in['name'] ?? '', 80),
+    'email' => $email,
     'contact' => clean_text($in['contact'] ?? '', 190),
     'message' => $message,
     'ip_hash' => $ip,

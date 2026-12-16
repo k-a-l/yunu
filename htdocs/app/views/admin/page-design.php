@@ -136,43 +136,98 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
   </aside>
 </form>
 
-<section class="card stack schedule" id="schedule">
-  <h2><?= F::icon('clock') ?> Theme schedule</h2>
-  <p class="muted">Switch themes automatically — for festivals, birthdays, evenings or weekends. Rules are checked from the top; the first one that matches wins, otherwise the default theme shows. Times follow <?= e((string) config('timezone', 'UTC')) ?> time. A visitor who picks a theme with the palette button still sees their pick on that visit.</p>
-  <form method="post" class="stack">
-    <?= Auth::csrfField() ?>
-    <input type="hidden" name="action" value="schedule.save">
-<?php foreach (array_merge($schedule, [['template' => '', 'enabled' => true]]) as $i => $r): $new = ($r['template'] ?? '') === ''; F::$scope = 'r' . $i; ?>
-    <fieldset class="rule<?= $new ? ' rule--new' : '' ?><?= !$new && $activeRule !== null && ($activeRule['id'] ?? '') === ($r['id'] ?? '-') ? ' is-active' : '' ?>">
-      <legend><?= $new ? F::icon('plus') . ' Add a rule' : e(Theme::TEMPLATES[$r['template']]['emoji'] ?? '') . ' ' . e(($r['label'] ?? '') !== '' ? $r['label'] : (Theme::TEMPLATES[$r['template']]['label'] ?? '')) . ' <small>' . e(Theme::describeRule($r)) . '</small>' ?></legend>
-      <input type="hidden" name="rules[<?= $i ?>][id]" value="<?= e($r['id'] ?? '') ?>">
+<?php
+/** The fields of one schedule rule (used by "Add a rule" and by each rule's Edit form). */
+$ruleFields = static function (array $r) use ($themeOptions, $dayNames): string {
+    ob_start(); ?>
       <div class="rule__grid">
-        <?= F::select("rules[$i][template]", 'Theme', $themeOptions, $r['template'] ?? '') ?>
-        <?= F::text("rules[$i][label]", 'Name (optional)', $r['label'] ?? '', ['maxlength' => 40, 'placeholder' => 'e.g. Tihar, Birthday, Night']) ?>
-        <?= F::text("rules[$i][from]", 'From date', $r['from'] ?? '', ['type' => 'date']) ?>
-        <?= F::text("rules[$i][to]", 'To date', $r['to'] ?? '', ['type' => 'date']) ?>
-        <?= F::text("rules[$i][start]", 'From time', $r['start'] ?? '', ['type' => 'time']) ?>
-        <?= F::text("rules[$i][end]", 'To time', $r['end'] ?? '', ['type' => 'time']) ?>
+        <?= F::select('template', 'Theme', $themeOptions, $r['template'] ?? '') ?>
+        <?= F::text('label', 'Name (optional)', $r['label'] ?? '', ['maxlength' => 40, 'placeholder' => 'e.g. Tihar, Birthday, Night']) ?>
+        <?= F::text('from', 'From date', $r['from'] ?? '', ['type' => 'date']) ?>
+        <?= F::text('to', 'To date', $r['to'] ?? '', ['type' => 'date']) ?>
+        <?= F::text('start', 'From time', $r['start'] ?? '', ['type' => 'time']) ?>
+        <?= F::text('end', 'To time', $r['end'] ?? '', ['type' => 'time']) ?>
       </div>
       <div class="rule__days" role="group" aria-label="Weekdays (none ticked = every day)">
 <?php foreach ($dayNames as $d => $dn): ?>
-        <label class="day"><input type="checkbox" name="rules[<?= $i ?>][days][]" value="<?= $d ?>"<?= in_array($d, array_map('intval', (array) ($r['days'] ?? [])), true) ? ' checked' : '' ?>><span><?= $dn ?></span></label>
+        <label class="day"><input type="checkbox" name="days[]" value="<?= $d ?>"<?= in_array($d, array_map('intval', (array) ($r['days'] ?? [])), true) ? ' checked' : '' ?>><span><?= $dn ?></span></label>
 <?php endforeach; ?>
       </div>
       <div class="rule__foot">
-        <?= F::toggle("rules[$i][yearly]", 'Every year', !empty($r['yearly']), 'Repeat the dates each year (birthdays, New Year).') ?>
-        <?= F::toggle("rules[$i][enabled]", 'On', !empty($r['enabled'])) ?>
-<?php if (!$new): ?>
-        <span class="row">
-          <button class="btn btn--ghost btn--sm" type="submit" name="move" value="<?= $i ?>:up"<?= $i === 0 ? ' disabled' : '' ?> aria-label="Move up"><?= F::icon('up') ?></button>
-          <button class="btn btn--ghost btn--sm" type="submit" name="move" value="<?= $i ?>:down"<?= $i === count($schedule) - 1 ? ' disabled' : '' ?> aria-label="Move down"><?= F::icon('down') ?></button>
-          <label class="rule__remove"><input type="checkbox" name="rules[<?= $i ?>][remove]" value="1"> Remove</label>
-        </span>
-<?php endif; ?>
+        <?= F::toggle('yearly', 'Every year', !empty($r['yearly']), 'Repeat the dates each year (birthdays, festivals on fixed dates).') ?>
+        <?= F::toggle('enabled', 'On', !array_key_exists('enabled', $r) || !empty($r['enabled'])) ?>
       </div>
-    </fieldset>
+<?php return (string) ob_get_clean();
+};
+$today = (new DateTimeImmutable('now'))->format('Y-m-d');
+$finished = static fn (array $r): bool => empty($r['yearly']) && ($r['to'] ?? '') !== '' && $r['to'] < $today;
+?>
+<section class="card stack schedule" id="schedule">
+  <div class="card__head">
+    <h2><?= F::icon('clock') ?> Theme schedule</h2>
+<?php if ($schedule): ?>
+    <form method="post" data-confirm="Remove all <?= count($schedule) ?> rule<?= count($schedule) === 1 ? '' : 's' ?>? You can undo it right after.">
+      <?= Auth::csrfField() ?><input type="hidden" name="action" value="schedule.clear"><input type="hidden" name="edit" value="<?= e($edit) ?>">
+      <button class="btn btn--ghost btn--sm" type="submit"><?= F::icon('trash') ?> Remove all</button>
+    </form>
+<?php endif; ?>
+  </div>
+  <p class="muted">Switch themes by themselves — for festivals, birthdays, evenings or weekends. Rules are checked from the top and the first one that matches wins; otherwise the default theme shows. Times follow <?= e((string) config('timezone', 'UTC')) ?> time. A visitor who picks a theme with the palette button still sees their pick on that visit.</p>
+<?php if (!$schedule): ?>
+  <p class="schedule__empty"><?= F::icon('sparkle') ?> No rules yet — the default theme shows all the time.</p>
+<?php else: ?>
+  <ol class="srules">
+<?php foreach ($schedule as $i => $r): $rid = (string) ($r['id'] ?? ''); $t = Theme::TEMPLATES[$r['template']] ?? ['emoji' => '', 'label' => $r['template']]; $on = !empty($r['enabled']); $isActive = $activeRule !== null && ($activeRule['id'] ?? '') === $rid; $name = ($r['label'] ?? '') !== '' ? (string) $r['label'] : (string) $t['label']; F::$scope = 'r' . $rid; ?>
+    <li class="srule<?= $isActive ? ' is-active' : '' ?><?= $on ? '' : ' is-off' ?>" id="rule-<?= e($rid) ?>">
+      <div class="srule__row">
+        <span class="srule__emoji" aria-hidden="true"><?= e($t['emoji']) ?></span>
+        <div class="srule__text">
+          <b><?= e($name) ?></b>
+          <small><?= ($r['label'] ?? '') !== '' ? e($t['label']) . ' · ' : '' ?><?= e(Theme::describeRule($r)) ?></small>
+        </div>
+        <span class="srule__state"><?php if ($isActive): ?><em class="pill pill--ok">showing now</em><?php elseif (!$on): ?><em class="pill pill--muted">off</em><?php elseif ($finished($r)): ?><em class="pill pill--muted">finished</em><?php endif; ?></span>
+        <div class="srule__actions">
+          <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="schedule.toggle"><input type="hidden" name="id" value="<?= e($rid) ?>"><input type="hidden" name="edit" value="<?= e($edit) ?>">
+            <button class="sw<?= $on ? ' is-on' : '' ?>" type="submit" aria-pressed="<?= $on ? 'true' : 'false' ?>" title="<?= $on ? 'Turn this rule off' : 'Turn this rule on' ?>"><span class="sw__ui" aria-hidden="true"></span><span class="sr-only"><?= e($name) ?> on</span></button></form>
+          <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="schedule.move"><input type="hidden" name="id" value="<?= e($rid) ?>"><input type="hidden" name="dir" value="up"><input type="hidden" name="edit" value="<?= e($edit) ?>">
+            <button class="btn btn--ghost btn--icon" type="submit" aria-label="Move “<?= e($name) ?>” up"<?= $i === 0 ? ' disabled' : '' ?>><?= F::icon('up') ?></button></form>
+          <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="schedule.move"><input type="hidden" name="id" value="<?= e($rid) ?>"><input type="hidden" name="dir" value="down"><input type="hidden" name="edit" value="<?= e($edit) ?>">
+            <button class="btn btn--ghost btn--icon" type="submit" aria-label="Move “<?= e($name) ?>” down"<?= $i === count($schedule) - 1 ? ' disabled' : '' ?>><?= F::icon('down') ?></button></form>
+          <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="schedule.delete"><input type="hidden" name="id" value="<?= e($rid) ?>"><input type="hidden" name="edit" value="<?= e($edit) ?>">
+            <button class="btn btn--danger btn--icon" type="submit" aria-label="Remove “<?= e($name) ?>”" title="Remove (you can undo it)"><?= F::icon('trash') ?></button></form>
+        </div>
+      </div>
+      <details class="srule__edit">
+        <summary class="btn btn--ghost btn--sm"><?= F::icon('edit') ?> Edit</summary>
+        <form method="post" class="stack">
+          <?= Auth::csrfField() ?>
+          <input type="hidden" name="action" value="schedule.update">
+          <input type="hidden" name="id" value="<?= e($rid) ?>">
+          <input type="hidden" name="edit" value="<?= e($edit) ?>">
+<?= $ruleFields($r) ?>
+          <div class="row"><button class="btn btn--primary btn--sm" type="submit"><?= F::icon('check') ?> Save rule</button></div>
+        </form>
+      </details>
+    </li>
 <?php endforeach; F::$scope = ''; ?>
-    <p class="fld__help">Leave a part empty to ignore it: no dates = every day, no times = all day, no weekdays = every weekday. Times can run past midnight (19:00 → 06:00).</p>
-    <div class="row"><button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save schedule</button></div>
-  </form>
+  </ol>
+<?php endif; ?>
+  <details class="sadd" id="schedule-add"<?= $schedule ? '' : ' open' ?>>
+    <summary class="btn btn--primary"><?= F::icon('plus') ?> Add a rule</summary>
+    <form method="post" class="stack sadd__form" data-schedule-add>
+      <?= Auth::csrfField() ?>
+      <input type="hidden" name="action" value="schedule.add">
+      <input type="hidden" name="edit" value="<?= e($edit) ?>">
+      <div class="presets" role="group" aria-label="Quick start">
+        <span class="presets__k">Quick start</span>
+        <button class="chip" type="button" data-preset="evening">🌙 Evenings</button>
+        <button class="chip" type="button" data-preset="weekend">🎉 Sat &amp; Sun</button>
+        <button class="chip" type="button" data-preset="days">📅 A few days</button>
+        <button class="chip" type="button" data-preset="yearly">🎂 Every year</button>
+      </div>
+<?php F::$scope = 'new'; echo $ruleFields(['template' => '', 'enabled' => true]); F::$scope = ''; ?>
+      <p class="fld__help">Leave a part empty to ignore it: no dates = every day, no times = all day, no weekdays = every weekday. Times can run past midnight (19:00 → 06:00).</p>
+      <div class="row"><button class="btn btn--primary" type="submit"><?= F::icon('plus') ?> Add rule</button></div>
+    </form>
+  </details>
 </section>

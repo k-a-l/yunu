@@ -1,14 +1,15 @@
--- Yuneesha Dhungana site: database tables and starting content (schema version 2)
--- Generated on 2026-12-10 by running htdocs/app/lib/Schema.php and Seed.php on MariaDB 10.11.
+-- Yuneesha Dhungana site: database tables and starting content (schema version 3)
+-- Generated on 2026-12-10 by running htdocs/app/lib/Schema.php and Seed.php on MariaDB 10.11;
+-- schema 3 (16 Dec 2026) adds note emails and the yd_note_replies table.
 --
--- What it does: creates the 10 tables the site uses (all prefixed yd_), adds the 7 original
--- photos and the 3 social links, and records schema_version = 2 so the site knows the tables
+-- What it does: creates the 11 tables the site uses (all prefixed yd_), adds the 7 original
+-- photos and the 3 social links, and records schema_version = 3 so the site knows the tables
 -- are ready and does not create them again. Importing it again drops and recreates these
 -- tables (a fresh start). It holds no passwords and no admin account: create the account at
 -- /super-admin with the ADMIN_EMAIL address after the site is connected.
 --
--- Already imported the earlier (version 1) file? Then there is nothing to do: the site adds
--- the new email columns and the yd_tokens table by itself on its next visit.
+-- Already imported an earlier version of this file? Then there is nothing to do: the site adds
+-- the new columns and tables by itself on its next visit (nothing is lost).
 --
 -- Import: InfinityFree client area -> account if0_38007276 -> MySQL Databases -> phpMyAdmin
 -- (next to the database) -> Import -> choose this file -> Import/Go.
@@ -100,6 +101,24 @@ CREATE TABLE `yd_login_attempts` (
 
 /*!40000 ALTER TABLE `yd_login_attempts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `yd_login_attempts` ENABLE KEYS */;
+DROP TABLE IF EXISTS `yd_note_replies`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `yd_note_replies` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `note_id` int(11) NOT NULL DEFAULT 0,
+  `admin_id` int(11) NOT NULL DEFAULT 0,
+  `to_email` varchar(190) NOT NULL DEFAULT '',
+  `subject` varchar(190) NOT NULL DEFAULT '',
+  `body` text NOT NULL,
+  `created_at` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `yd_note_replies_note` (`note_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+/*!40000 ALTER TABLE `yd_note_replies` DISABLE KEYS */;
+/*!40000 ALTER TABLE `yd_note_replies` ENABLE KEYS */;
 DROP TABLE IF EXISTS `yd_notes`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -111,6 +130,8 @@ CREATE TABLE `yd_notes` (
   `ip_hash` char(64) NOT NULL DEFAULT '',
   `is_read` smallint(6) NOT NULL DEFAULT 0,
   `created_at` int(11) NOT NULL DEFAULT 0,
+  `email` varchar(190) NOT NULL DEFAULT '',
+  `replied_at` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -185,7 +206,7 @@ CREATE TABLE `yd_settings` (
 
 /*!40000 ALTER TABLE `yd_settings` DISABLE KEYS */;
 INSERT INTO `yd_settings` VALUES
-('schema_version','2',1796847051),
+('schema_version','3',1796847051),
 ('seeded_at','1796847051',1796847051);
 /*!40000 ALTER TABLE `yd_settings` ENABLE KEYS */;
 DROP TABLE IF EXISTS `yd_socials`;

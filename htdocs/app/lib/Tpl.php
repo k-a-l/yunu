@@ -72,6 +72,7 @@ final class Tpl
             'notes' => !empty($site['notes']['enabled']) ? [
                 'endpoint' => '/api/note.php',
                 'thanks' => plain($site['content']['note']['thanks'] ?? 'Thank you!'),
+                'replyHint' => 'If ' . (plain($site['identity']['firstName'] ?? '') ?: 'the owner') . ' writes back, it will arrive at your email.',
             ] : null,
             'preview' => $preview,
             'assets' => [
