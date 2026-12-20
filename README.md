@@ -47,10 +47,10 @@ htdocs/                    → uploaded to the account's web folder (/htdocs/ or
   assets/                  shared CSS/JS, mood styles, fonts, icons
   media/seed/              the original photos in every size · media/uploads/ new uploads
   storage/                 cache, encryption key, clean photo masters, logs (blocked)
-tools/                     smoke test, config writer, dev router, seed builder
+tools/                     smoke test, config writer, dev router, seed builder, ftp-sync.py (the FTPS upload)
 database/yunudb.sql        the same tables + starting content, for a phpMyAdmin import (a fresh start)
 database/upgrade-v5.sql    adds the newer tables to a database that already has content (keeps everything)
-.github/workflows/deploy.yml   checks → FTPS deploy with retries
+.github/workflows/deploy.yml   checks → FTPS upload of what changed, retried file by file (tools/ftp-sync.py)
 ```
 
 ## One-time setup

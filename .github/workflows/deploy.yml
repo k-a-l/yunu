@@ -79,6 +79,9 @@ jobs:
             node --check /tmp/check.mjs || { echo "::error file=$f::Syntax error in $f"; exit 1; }
           done
 
+      - name: Uploader syntax
+        run: python3 -m py_compile tools/ftp-sync.py
+
       - name: Smoke test (every mood, generated files, private folders, dashboard)
         run: php tools/smoke-test.php
 
@@ -180,24 +183,18 @@ jobs:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL || vars.ADMIN_EMAIL }}
         run: php tools/write-config.php
 
-      # InfinityFree's FTP server sometimes drops the connection ("Timeout (control socket)").
-      # The upload is a diff against the last good sync, so retrying is safe: up to 3 attempts.
-      # Server-owned folders (uploads, cache, keys, logs) are excluded: never overwritten or deleted.
-      - name: Deploy over FTP
-        id: ftp1
-        continue-on-error: true
-        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
-        with:
-          server: ${{ env.FTP_SERVER }}
-          username: ${{ env.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ${{ env.FTP_PROTOCOL }}
-          security: ${{ env.FTP_SECURITY }}
-          port: 21
-          local-dir: ./htdocs/
-          server-dir: ${{ steps.root.outputs.dir }}
-          timeout: 120000
-          exclude: |
+      # InfinityFree's FTP server drops connections now and then, sometimes every few files.
+      # tools/ftp-sync.py uploads only what changed (it reads the same state file FTP-Deploy-Action
+      # left on the server), reconnects and retries a file when the connection drops, puts every
+      # file up under a temporary name and renames it (so a broken transfer never leaves a
+      # half-written PHP file on the live site) and saves its progress, so a second or third run
+      # carries on where the last one stopped. Server-owned folders are never touched.
+      - name: Upload over FTPS
+        env:
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_SERVER_DIR: ${{ steps.root.outputs.dir }}
+          LOCAL_DIR: htdocs/
+          EXCLUDE: |
             **/.git*
             **/.git*/**
             **/.DS_Store
@@ -209,65 +206,14 @@ jobs:
             storage/logs/**
             storage/data/**
             media/uploads/**
-
-      - name: Wait before retrying FTP
-        if: steps.ftp1.outcome == 'failure'
-        run: sleep 45
-
-      - name: Deploy over FTP (retry 1)
-        id: ftp2
-        if: steps.ftp1.outcome == 'failure'
-        continue-on-error: true
-        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
-        with:
-          server: ${{ env.FTP_SERVER }}
-          username: ${{ env.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ${{ env.FTP_PROTOCOL }}
-          security: ${{ env.FTP_SECURITY }}
-          port: 21
-          local-dir: ./htdocs/
-          server-dir: ${{ steps.root.outputs.dir }}
-          timeout: 120000
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/.DS_Store
-            **/node_modules/**
-            README.md
-            storage/cache/**
-            storage/keys/**
-            storage/tmp/**
-            storage/logs/**
-            storage/data/**
-            media/uploads/**
-
-      - name: Wait before the last FTP attempt
-        if: steps.ftp1.outcome == 'failure' && steps.ftp2.outcome == 'failure'
-        run: sleep 90
-
-      - name: Deploy over FTP (retry 2)
-        if: steps.ftp1.outcome == 'failure' && steps.ftp2.outcome == 'failure'
-        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
-        with:
-          server: ${{ env.FTP_SERVER }}
-          username: ${{ env.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ${{ env.FTP_PROTOCOL }}
-          security: ${{ env.FTP_SECURITY }}
-          port: 21
-          local-dir: ./htdocs/
-          server-dir: ${{ steps.root.outputs.dir }}
-          timeout: 120000
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/.DS_Store
-            **/node_modules/**
-            README.md
-            storage/cache/**
-            storage/keys/**
-            storage/tmp/**
-            storage/logs/**
-            storage/data/**
-            media/uploads/**
+            media/collabs/**
+        run: |
+          for run in 1 2 3; do
+            if python3 tools/ftp-sync.py; then exit 0; fi
+            if [ "$run" -lt 3 ]; then
+              echo "Upload run $run stopped; carrying on from where it stopped in 60 seconds."
+              sleep 60
+            fi
+          done
+          echo "::error title=Upload incomplete::InfinityFree's FTP kept dropping the connection. Re-run this job later: it carries on from where it stopped."
+          exit 1
