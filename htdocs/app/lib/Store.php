@@ -94,6 +94,7 @@ final class Store
         if (!php_store_write(self::CACHE, $snapshot)) {
             yd_log('warning', 'Could not write storage/cache/site.php — check folder permissions.');
         }
+        Likes::rebuild();
         return $snapshot;
     }
 
@@ -177,6 +178,9 @@ final class Store
             'securitytxt' => (array) ($settings['securitytxt'] ?? []),
             'notes'       => (array) ($settings['notes'] ?? []),
             'pwa'         => (array) ($settings['pwa'] ?? []),
+            'likes'       => (array) ($settings['likes'] ?? []),
+            'contact'     => (array) ($settings['contact'] ?? []),
+            'collabs'     => $fromDb ? Collabs::forSnapshot($settings) : ['settings' => Collabs::settings(['collabs' => (array) ($settings['collabs'] ?? [])]), 'brands' => []],
             'categories'  => $categories,
             'photos'      => $photos,
             'slots'       => $slots,

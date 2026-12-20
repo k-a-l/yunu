@@ -17,6 +17,7 @@ htdocs/storage/tmp/*
 htdocs/storage/logs/*
 htdocs/storage/data/*
 htdocs/media/uploads/*
+htdocs/media/collabs/
 htdocs/storage/originals/*
 !htdocs/storage/*/index.html
 !htdocs/media/uploads/index.html

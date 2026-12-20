@@ -192,6 +192,124 @@ final class Images
         imagecopy($image, $scaled, $x, $y, 0, 0, $mw, $mh);
     }
 
+    /**
+     * Collaboration images (logos, covers, product photos): no watermark, and transparency is
+     * kept for PNG/WebP/GIF (a logo or a cut-out product sits nicely on its brand gradient).
+     * Logos get small sizes, everything else the usual ones.
+     * @return array{w:int,h:int,color:string,lqip:string,alpha:bool,files:array<string,array<string,string>>}
+     */
+    public static function collab(string $source, string $publicDir, string $baseName, string $role): array
+    {
+        if (!self::available()) {
+            throw new RuntimeException('This server cannot process images (GD is missing).');
+        }
+        $info = @getimagesize($source);
+        if ($info === false) {
+            throw new RuntimeException('That file is not an image we can read. Please use JPG, PNG or WebP.');
+        }
+        [$w, $h, $type] = $info;
+        if ($w < 16 || $h < 16) {
+            throw new RuntimeException('That image is too small.');
+        }
+        if ($w * $h > self::MAX_PIXELS) {
+            throw new RuntimeException('That image is huge — please use one under 6000 px.');
+        }
+        $mime = function_exists('finfo_open') ? (string) (new finfo(FILEINFO_MIME_TYPE))->file($source) : (string) $info['mime'];
+        $allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+        if (!in_array($mime, $allowed, true) || !in_array((string) $info['mime'], $allowed, true)) {
+            throw new RuntimeException('Only JPG, PNG, WebP or GIF images can be used.');
+        }
+        $image = match ($type) {
+            IMAGETYPE_JPEG => @imagecreatefromjpeg($source),
+            IMAGETYPE_PNG  => @imagecreatefrompng($source),
+            IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($source) : false,
+            IMAGETYPE_GIF  => @imagecreatefromgif($source),
+            default        => false,
+        };
+        if (!$image) {
+            throw new RuntimeException('This server could not open that image. Please try a JPG or PNG.');
+        }
+        if ($type === IMAGETYPE_JPEG) {
+            $image = self::orient($image, $source);
+        } elseif (!imageistruecolor($image)) {
+            imagepalettetotruecolor($image);
+        }
+        imagesavealpha($image, true);
+        $alpha = $type !== IMAGETYPE_JPEG && self::hasAlpha($image);
+        $w = imagesx($image);
+        $h = imagesy($image);
+        $flat = self::flatten($image);
+        $widths = $role === 'logo' ? [160, 320] : self::WIDTHS;
+        $sizes = array_values(array_filter($widths, static fn ($x) => $x < $w));
+        $sizes[] = min($w, $widths[count($widths) - 1]);
+        $sizes = array_values(array_unique($sizes));
+        sort($sizes);
+        ensure_dir(YD_ROOT . '/' . $publicDir);
+        $files = $alpha ? ['png' => [], 'webp' => []] : ['jpg' => [], 'webp' => []];
+        foreach ($sizes as $width) {
+            $rel = $publicDir . '/' . $baseName . '-' . $width;
+            if ($alpha) {
+                $img = self::fitAlpha($image, $width);
+                imagepng($img, YD_ROOT . '/' . $rel . '.png', 7);
+                $files['png'][(string) $width] = $rel . '.png';
+            } else {
+                $img = self::fit($flat, $width, PHP_INT_MAX);
+                imageinterlace($img, true);
+                imagejpeg($img, YD_ROOT . '/' . $rel . '.jpg', $width >= 1600 ? 80 : 84);
+                $files['jpg'][(string) $width] = $rel . '.jpg';
+            }
+            if (self::webp()) {
+                imagewebp($img, YD_ROOT . '/' . $rel . '.webp', 82);
+                $files['webp'][(string) $width] = $rel . '.webp';
+            }
+            unset($img);
+        }
+        if (!self::webp()) {
+            unset($files['webp']);
+        }
+        return ['w' => $w, 'h' => $h, 'color' => self::color($flat), 'lqip' => self::lqip($flat), 'alpha' => $alpha, 'files' => $files];
+    }
+
+    /** Does the image use transparency anywhere? (samples a grid, so big images stay quick) */
+    private static function hasAlpha(GdImage $image): bool
+    {
+        if (!imageistruecolor($image)) {
+            return imagecolortransparent($image) >= 0;
+        }
+        $w = imagesx($image);
+        $h = imagesy($image);
+        $step = max(1, (int) floor(min($w, $h) / 48));
+        for ($y = 0; $y < $h; $y += $step) {
+            for ($x = 0; $x < $w; $x += $step) {
+                if (((imagecolorat($image, $x, $y) >> 24) & 0x7f) > 0) {
+                    return true;
+                }
+            }
+        }
+        foreach ([[0, 0], [$w - 1, 0], [0, $h - 1], [$w - 1, $h - 1]] as [$x, $y]) {
+            if (((imagecolorat($image, $x, $y) >> 24) & 0x7f) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Scale down keeping transparency. */
+    private static function fitAlpha(GdImage $image, int $maxW): GdImage
+    {
+        $w = imagesx($image);
+        $h = imagesy($image);
+        $scale = min(1, $maxW / $w);
+        $nw = max(1, (int) round($w * $scale));
+        $nh = max(1, (int) round($h * $scale));
+        $out = imagecreatetruecolor($nw, $nh);
+        imagealphablending($out, false);
+        imagesavealpha($out, true);
+        imagefill($out, 0, 0, imagecolorallocatealpha($out, 0, 0, 0, 127));
+        imagecopyresampled($out, $image, 0, 0, 0, 0, $nw, $nh, $w, $h);
+        return $out;
+    }
+
     public static function lqip(GdImage $image): string
     {
         $tiny = self::fit($image, 24, 24);

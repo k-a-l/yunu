@@ -1592,3 +1592,26 @@ section[tabindex="-1"]:focus, main:focus { outline: none; }
 .note-card .yd-field input, .note-card .yd-field textarea { border-radius: 2px; background: var(--bg); }
 .note-card .yd-btn { border-radius: 999px; font-family: var(--sans); font-weight: 400; letter-spacing: .14em; text-transform: uppercase; font-size: .78rem; }
 html[data-template="ethereal"] .yd-dock { bottom: max(84px, env(safe-area-inset-bottom)); }
+
+/* ---------- Hearts & contact (v2.5) ---------- */
+.nav__end { display: flex; align-items: center; gap: 8px; }
+.et-contact {
+  height: 44px; padding: 0 18px;
+  background: var(--espresso); color: var(--ivory);
+  font: 500 0.68rem/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase;
+  transition: background-color 0.4s ease;
+}
+.et-contact:hover { background: var(--burgundy); }
+.et-contact .ico { width: 17px; height: 17px; }
+.et-love { --lk: var(--burgundy); height: 44px; padding: 0 14px; border: 1px solid var(--line-strong); background: transparent; color: var(--espresso); font: 500 0.74rem/1 var(--sans); letter-spacing: 0.06em; }
+.et-love:hover { border-color: var(--espresso); }
+.g-item__like.yd-like--photo { top: 14px; right: 14px; bottom: auto; z-index: 3; --lk: var(--burgundy); }
+.lightbox__like { --lk: #FF8FA3; flex: none; height: 44px; padding: 0 16px; border: 1px solid rgba(247, 243, 237, 0.28); background: transparent; color: var(--ivory); }
+.lightbox__like:hover { background: rgba(247, 243, 237, 0.1); }
+.et-love-big { --lk: #FF8FA3; margin-top: 10px; border: 1px solid rgba(247, 243, 237, 0.28); background: transparent; color: var(--ivory); font: 500 0.74rem/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; }
+.et-love-big:hover { background: rgba(247, 243, 237, 0.08); }
+@media (max-width: 640px) {
+  .et-contact { width: 44px; padding: 0; justify-content: center; }
+  .et-contact span, .et-love .yd-like__n { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .et-love { width: 44px; padding: 0; justify-content: center; }
+}

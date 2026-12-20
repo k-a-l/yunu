@@ -34,7 +34,10 @@ header('Vary: Cookie');
 if ($preview) {
     header('Cache-Control: no-store');
 } else {
-    $etag = '"' . substr(md5($site['version'] . '|' . $tpl . '|' . YD_VERSION . '|' . @filemtime(YD_ROOT . '/assets/themes/' . $tpl . '/style.css') . '|' . @filemtime(YD_ROOT . '/assets/js/site.js')), 0, 20) . '"';
+    // Heart counts are part of the page, so a new like must change the ETag too; so does the
+    // day (companies and flash cards can start and end on dates) and the ?flash preview.
+    $etag = '"' . substr(md5($site['version'] . '|' . $tpl . '|' . YD_VERSION . '|' . @filemtime(YD_ROOT . '/assets/themes/' . $tpl . '/style.css') . '|' . @filemtime(YD_ROOT . '/assets/js/site.js')
+        . '|' . @filemtime(YD_ROOT . '/assets/js/collabs.js') . '|' . @filemtime(YD_ROOT . '/assets/css/collabs.css') . '|' . Likes::stamp() . '|' . date('Y-m-d') . '|' . (isset($_GET['flash']) ? 'f' : '')), 0, 20) . '"';
     header('ETag: ' . $etag);
     header('Cache-Control: no-cache');
     if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {

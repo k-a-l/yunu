@@ -88,10 +88,25 @@ function initGallery() {
     const visible = items.filter((it) => !it.hidden);
     lightbox.open(visible.map((it) => Number(it.dataset.photo)), Math.max(0, visible.indexOf(el)), el);
   };
+  // One tap opens the photo; a quick second tap likes it instead (Instagram-style).
+  let tapTimer = 0, lastTap = 0, lastItem = null;
   gallery.addEventListener('click', (e) => {
-    if (e.target.closest('[data-yd-love], a, button:not([data-photo])')) return;
+    if (e.target.closest('[data-yd-like], [data-yd-love], a, button:not([data-photo])')) return;
     const it = e.target.closest('[data-photo]');
-    if (it && gallery.contains(it)) open(it);
+    if (!it || !gallery.contains(it)) return;
+    const k = likeKey(it);
+    if (!k) { open(it); return; }
+    const now = performance.now();
+    if (lastItem === it && now - lastTap < 330) {
+      clearTimeout(tapTimer);
+      lastItem = null;
+      likes.double(it, k);
+      return;
+    }
+    lastTap = now;
+    lastItem = it;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => { lastItem = null; open(it); }, 290);
   });
   gallery.addEventListener('keydown', (e) => {
     const it = e.target.closest('[data-photo]');
@@ -135,6 +150,7 @@ const lightbox = (() => {
     el.setAttribute('aria-label', 'Photo viewer');
     el.innerHTML = `
       <div class="yd-lb__bar"><span class="yd-lb__count" aria-live="polite"></span>
+        ${DATA.likes?.photos ? `<button class="yd-like yd-lb__like" type="button" data-yd-like="" aria-pressed="false" aria-label="Like this photo"><span class="yd-like__heart">${icon('heart')}${icon('heart-line', 'yd-like__line')}</span>${DATA.likes.showCounts ? '<span class="yd-like__n" data-yd-like-n>0</span>' : ''}</button>` : ''}
         <button class="yd-lb__btn" type="button" data-lb="close" aria-label="Close viewer">${icon('close')}</button></div>
       <div class="yd-lb__stage">
         <button class="yd-lb__btn yd-lb__btn--prev" type="button" data-lb="prev" aria-label="Previous photo">${icon('prev')}</button>
@@ -160,6 +176,12 @@ const lightbox = (() => {
       }
     });
     const fig = $('.yd-lb__figure', el);
+    let lastTap = 0;
+    fig.addEventListener('click', () => {
+      const now = performance.now();
+      const k = likeKey(null, photos[order[pos]]);
+      if (k && now - lastTap < 330) { likes.double(fig, k); lastTap = 0; } else lastTap = now;
+    });
     fig.addEventListener('pointerdown', (e) => { startX = e.clientX; startY = e.clientY; });
     fig.addEventListener('pointerup', (e) => {
       const dx = e.clientX - startX, dy = e.clientY - startY;
@@ -179,6 +201,12 @@ const lightbox = (() => {
     $('.yd-lb__title', el).textContent = p.title || '';
     $('.yd-lb__meta', el).textContent = [p.meta, p.caption].filter(Boolean).join(' — ');
     $('.yd-lb__count', el).textContent = `${String(pos + 1).padStart(2, '0')} / ${String(order.length).padStart(2, '0')}`;
+    const heart = $('.yd-lb__like', el);
+    if (heart) {
+      heart.dataset.ydLike = likeKey(null, p);
+      heart.setAttribute('aria-label', `Like “${p.title || 'this photo'}”`);
+      likes.paint(heart.dataset.ydLike);
+    }
     const single = order.length < 2;
     $$('.yd-lb__btn--prev, .yd-lb__btn--next', el).forEach((b) => { b.hidden = single; });
     [order[pos + 1], order[pos - 1]].forEach((i) => { if (photos[i]) { const im = new Image(); im.srcset = photos[i].srcset; im.sizes = '80vw'; } });
@@ -229,22 +257,293 @@ function initReels() {
   });
 }
 
-/* ------------------------------------------------------------- love taps */
-function initLove() {
-  const key = 'yd-loved';
-  let loved = [];
-  try { loved = JSON.parse(localStorage.getItem(key) || '[]'); } catch { loved = []; }
-  $$('[data-yd-love]').forEach((btn) => {
-    const id = btn.dataset.ydLove;
-    btn.setAttribute('aria-pressed', String(loved.includes(id)));
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const on = btn.getAttribute('aria-pressed') !== 'true';
-      btn.setAttribute('aria-pressed', String(on));
-      loved = on ? [...new Set([...loved, id])] : loved.filter((x) => x !== id);
-      try { localStorage.setItem(key, JSON.stringify(loved)); } catch { /* private mode */ }
-      if (on) burst(e.clientX || btn.getBoundingClientRect().left + 16, e.clientY || btn.getBoundingClientRect().top + 16);
+/* ------------------------------------------------------------------ likes */
+/** "p:<uid>" for a gallery item (or photo object), when likes are on. */
+function likeKey(item, photo = null) {
+  if (!DATA.likes?.photos) return '';
+  const p = photo || photos[Number(item?.dataset.photo)];
+  return p?.uid ? `p:${p.uid}` : '';
+}
+
+const likes = (() => {
+  const cfg = DATA.likes;
+  const KEY = 'yd-likes';
+  const counts = { ...(cfg?.n || {}) };
+  const timers = {};
+  let mine = new Set();
+  try { mine = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { /* private mode */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...mine])); } catch { /* storage blocked */ } };
+  const short = (n) => {
+    if (n < 1000) return String(n);
+    const v = n / 1000;
+    return `${v < 10 ? String(Math.round(v * 10) / 10) : String(Math.floor(v))}k`;
+  };
+  const buttons = (k) => $$('[data-yd-like]').filter((b) => b.dataset.ydLike === k);
+  const paint = (k, tick = false) => {
+    if (!k) return;
+    buttons(k).forEach((b) => {
+      b.setAttribute('aria-pressed', String(mine.has(k)));
+      const n = $('[data-yd-like-n]', b);
+      if (!n) return;
+      n.textContent = short(counts[k] || 0);
+      if (tick && !reduced) { n.classList.remove('is-tick'); void n.offsetWidth; n.classList.add('is-tick'); }
     });
+  };
+  const pop = (k) => {
+    if (reduced) return;
+    buttons(k).forEach((b) => { b.classList.remove('is-pop'); void b.offsetWidth; b.classList.add('is-pop'); });
+  };
+  async function send(k, on) {
+    try {
+      const res = await fetch(cfg.endpoint, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'yd' },
+        body: JSON.stringify({ k, on }),
+      });
+      const j = await res.json().catch(() => ({ ok: false }));
+      if (!res.ok || !j.ok) throw new Error(j.error || 'Your heart couldn’t be saved right now.');
+      if (mine.has(k) === on) { counts[k] = j.n; paint(k); }
+    } catch (err) {
+      if (mine.has(k) === on) {
+        if (on) mine.delete(k); else mine.add(k);
+        save();
+        counts[k] = Math.max(0, (counts[k] || 0) + (on ? -1 : 1));
+        paint(k);
+      }
+      toast(err.message || 'Your heart couldn’t be saved right now.');
+    }
+  }
+  function set(k, on, at = null) {
+    if (!cfg || !k || mine.has(k) === on) return;
+    if (on) mine.add(k); else mine.delete(k);
+    save();
+    counts[k] = Math.max(0, (counts[k] || 0) + (on ? 1 : -1));
+    paint(k, true);
+    if (on) { pop(k); if (at) burst(at.x, at.y, 10); }
+    demo.done();
+    clearTimeout(timers[k]);
+    timers[k] = setTimeout(() => send(k, mine.has(k)), 350);
+  }
+  /** Double-tap: always a like (never an unlike), with a big heart on the photo. */
+  function double(host, k) {
+    if (!cfg || !k) return;
+    if (!reduced) {
+      const big = document.createElement('span');
+      big.className = 'yd-dbl';
+      big.innerHTML = icon('heart');
+      host.appendChild(big);
+      setTimeout(() => big.remove(), 1000);
+    }
+    const r = host.getBoundingClientRect();
+    if (mine.has(k)) { pop(k); demo.done(); return; }
+    set(k, true, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+  }
+  if (cfg) {
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-yd-like]');
+      if (!b || !b.dataset.ydLike) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = b.getBoundingClientRect();
+      set(b.dataset.ydLike, !mine.has(b.dataset.ydLike), { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    });
+    new Set($$('[data-yd-like]').map((b) => b.dataset.ydLike)).forEach((k) => paint(k));
+  }
+  return { set, double, paint, has: (k) => mine.has(k), count: (k) => counts[k] || 0 };
+})();
+
+/* First visit: show once how to like, on the first photo that comes into view. */
+const demo = (() => {
+  const KEY = 'yd-like-demo';
+  let el = null, timer = 0, io = null;
+  let seen = false;
+  try { seen = localStorage.getItem(KEY) === '1'; } catch { seen = true; }
+  const done = () => {
+    if (!seen) { seen = true; try { localStorage.setItem(KEY, '1'); } catch { /* blocked */ } }
+    io?.disconnect();
+    clearTimeout(timer);
+    if (el) { const e2 = el; el = null; e2.classList.add('is-out'); setTimeout(() => e2.remove(), 320); }
+    removeEventListener('pointerdown', done, true);
+  };
+  const show = (item, btn) => {
+    if (el || seen) return;
+    el = document.createElement('div');
+    el.className = 'yd-coach';
+    el.setAttribute('role', 'status');
+    const ir = item.getBoundingClientRect(), br = btn.getBoundingClientRect();
+    const cx = br.left - ir.left + br.width / 2, cy = br.top - ir.top + br.height / 2;
+    el.innerHTML = `<p class="yd-coach__tip">${finePointer ? 'Click' : 'Tap'} <b>♥</b> to like — or ${finePointer ? 'double-click' : 'double-tap'} the photo</p>
+      <span class="yd-coach__ring" style="left:${cx}px;top:${cy}px"></span>
+      <span class="yd-coach__hand" style="left:${cx - 12}px;top:${cy - 6}px">${icon('hand')}</span>`;
+    item.appendChild(el);
+    timer = setTimeout(done, 5200);
+    setTimeout(() => addEventListener('pointerdown', done, true), 400);
+  };
+  let started = false;
+  const start = () => {
+    if (started || seen || !DATA.likes?.demo || DATA.preview) return;
+    const btn = $('[data-yd-gallery] [data-photo] [data-yd-like]') || $('[data-yd-demo] [data-yd-like]');
+    const item = btn?.closest('[data-photo], [data-yd-demo]');
+    if (!btn || !item || !('IntersectionObserver' in window)) return;
+    started = true;
+    let wait = 0;
+    io = new IntersectionObserver(([entry]) => {
+      clearTimeout(wait);
+      if (entry.intersectionRatio >= 0.6) wait = setTimeout(() => { io.disconnect(); show(item, btn); }, 700);
+    }, { threshold: [0, 0.6, 1] });
+    io.observe(item);
+  };
+  return { start, done };
+})();
+
+/* ------------------------------------------------- theme interactions */
+/** --scroll (0 → 1 down the page) for themes that change with scrolling (sky, vine, reading bar). */
+function initScroll() {
+  if (!document.body.hasAttribute('data-yd-scroll')) return;
+  let raf = 0;
+  const set = () => {
+    raf = 0;
+    const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    root.style.setProperty('--scroll', Math.min(1, Math.max(0, scrollY / max)).toFixed(4));
+  };
+  set();
+  addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(set); }, { passive: true });
+  addEventListener('resize', set);
+}
+
+/** Contents links that light up for the section in view. */
+function initToc() {
+  const nav = $('[data-yd-toc]');
+  if (!nav) return;
+  const links = $$('a[href^="#"]', nav).filter((a) => a.getAttribute('href').length > 1);
+  const pairs = links.map((a) => [document.getElementById(a.getAttribute('href').slice(1)), a]).filter(([el]) => el);
+  if (!pairs.length) return;
+  let raf = 0;
+  const update = () => {
+    raf = 0;
+    const line = innerHeight * 0.4;
+    let current = null;
+    pairs.forEach(([el, a]) => { if (el.getBoundingClientRect().top <= line) current = a; });
+    // Scrolled to the very end: the last section counts even when it is short.
+    if (current && innerHeight + scrollY >= document.documentElement.scrollHeight - 4) current = pairs[pairs.length - 1][1];
+    links.forEach((a) => (a === current ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+  };
+  update();
+  addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(update); }, { passive: true });
+  addEventListener('resize', update);
+}
+
+/** Festive: tap the little lamps to light them; when every lamp is lit, flowers rain. */
+function initDiyas() {
+  $$('[data-yd-diyas]').forEach((row) => {
+    const lamps = $$('[data-diya]', row);
+    const out = $('[data-diyas-out]', row.parentElement || row);
+    const update = () => {
+      const lit = lamps.filter((l) => l.getAttribute('aria-pressed') === 'true').length;
+      if (out) out.textContent = lit === lamps.length ? 'Every lamp is glowing ✨' : `${lit} of ${lamps.length} lamps lit`;
+      if (lit === lamps.length) {
+        row.classList.add('is-all');
+        if (!reduced) {
+          const r = row.getBoundingClientRect();
+          for (let i = 0; i < 4; i++) setTimeout(() => burst(r.left + Math.random() * r.width, r.top + r.height / 2, 9), i * 180);
+        }
+      } else row.classList.remove('is-all');
+    };
+    lamps.forEach((l) => l.addEventListener('click', () => {
+      l.setAttribute('aria-pressed', String(l.getAttribute('aria-pressed') !== 'true'));
+      update();
+    }));
+    update();
+  });
+}
+
+/** Minimal: the photo index — hovering a row shows its photo next to the pointer. */
+function initIndex() {
+  const list = $('[data-yd-index]');
+  if (!list || !finePointer || reduced) return;
+  const peek = document.createElement('div');
+  peek.className = 'yd-peek';
+  peek.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(peek);
+  let current = -1;
+  list.addEventListener('pointermove', (e) => {
+    const row = e.target.closest('[data-photo]');
+    if (!row) { peek.classList.remove('is-on'); return; }
+    const i = Number(row.dataset.photo);
+    if (i !== current) {
+      current = i;
+      const p = photos[i];
+      if (p) peek.innerHTML = pictureHtml(p, '320px');
+      watchImage($('img', peek));
+    }
+    peek.style.transform = `translate(${e.clientX + 24}px, ${e.clientY - 120}px)`;
+    peek.classList.add('is-on');
+  });
+  list.addEventListener('pointerleave', () => { peek.classList.remove('is-on'); current = -1; });
+}
+
+/** Blossom: cards that turn over when tapped (the back has the details). */
+function initFlip() {
+  document.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-yd-flip]');
+    if (card) card.setAttribute('aria-pressed', String(card.getAttribute('aria-pressed') !== 'true'));
+  });
+}
+
+/** Diary: polaroids pick up a slight random tilt (set in HTML) and wobble when liked. */
+function initTilt() {
+  if (reduced || !finePointer) return;
+  $$('[data-yd-tilt]').forEach((el) => {
+    el.addEventListener('pointermove', (e) => {
+      const r = el.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+      el.style.setProperty('--tx', `${(-y * 8).toFixed(2)}deg`);
+      el.style.setProperty('--ty', `${(x * 10).toFixed(2)}deg`);
+    });
+    el.addEventListener('pointerleave', () => { el.style.removeProperty('--tx'); el.style.removeProperty('--ty'); });
+  });
+}
+
+/* ---------------------------------------------------------------- contact */
+function initContact() {
+  const panel = $('[data-yd-contact]');
+  if (!panel) return;
+  let opener = null;
+  const openers = () => $$('[data-yd-contact-open]');
+  const open = (from) => {
+    opener = from;
+    $$('[data-yd-menu][aria-expanded="true"]').forEach((b) => b.click());
+    panel.hidden = false;
+    openers().forEach((b) => b.setAttribute('aria-expanded', 'true'));
+    requestAnimationFrame(() => panel.classList.add('is-open'));
+    root.classList.add('contact-open');
+    $('[data-yd-contact-close]', panel)?.focus({ preventScroll: true });
+  };
+  const close = (restore = true) => {
+    if (panel.hidden) return;
+    panel.classList.remove('is-open');
+    root.classList.remove('contact-open');
+    openers().forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    setTimeout(() => { panel.hidden = true; }, reduced ? 0 : 260);
+    if (restore) opener?.focus?.({ preventScroll: true });
+  };
+  openers().forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-yd-contact-open]');
+    if (!b) return;
+    e.preventDefault();
+    if (panel.hidden) open(b); else close();
+  });
+  panel.addEventListener('click', (e) => {
+    if (e.target === panel || e.target.closest('[data-yd-contact-close]')) close(!e.target.closest('[data-yd-talk]'));
+    else if (e.target.closest('[data-yd-contact-note], a[href^="http"], a[href^="mailto:"]')) close(false);
+  });
+  panel.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { close(); return; }
+    if (e.key !== 'Tab') return;
+    const f = $$('a[href], button:not([disabled])', panel);
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
   });
 }
 
@@ -756,13 +1055,20 @@ async function initBuddy() {
   } catch (err) { console.warn('The chatbot could not load', err); host.remove(); }
 }
 
-window.YD = { data: DATA, toast, burst, lightbox, qrSvg, copyText, reduced, calm };
+window.YD = { data: DATA, toast, burst, lightbox, qrSvg, copyText, reduced, calm, likes, demo };
 
 initImages();
 initReveals();
 initGallery();
 initReels();
-initLove();
+demo.start();
+initContact();
+initScroll();
+initToc();
+initDiyas();
+initIndex();
+initTilt();
+initFlip();
 initQr();
 initProtection();
 initNotes();

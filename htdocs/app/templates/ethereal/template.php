@@ -5,6 +5,7 @@ defined('YD') || exit;
 $id = $site['identity'];
 $c = $site['content'];
 $s = $site['slots'];
+$collabs = Collabs::has($site);
 $first = plain($id['firstName']);
 $last = plain($id['lastName']);
 $featured = array_values(array_filter($site['socials'], static fn ($x) => $x['featured']))[0] ?? ($site['socials'][0] ?? null);
@@ -32,7 +33,8 @@ $ethereal = [
     'gallery' => array_map(static fn ($p) => [
         'src' => $p['src'], 'srcset' => $p['srcset'], 'full' => $p['full'], 'width' => $p['w'], 'height' => $p['h'],
         'ratio' => max(0.5, min(1.4, $p['ratio'])), 'position' => $p['focus'], 'title' => $p['title'], 'meta' => $p['meta'],
-        'tags' => $p['tags'], 'alt' => $p['alt'], 'lqip' => $p['lqip'],
+        'tags' => $p['tags'], 'alt' => $p['alt'], 'lqip' => $p['lqip'], 'uid' => $p['uid'],
+        'like' => Tpl::like($site, 'p:' . $p['uid'], 'Like “' . $p['title'] . '”', 'yd-like--photo g-item__like'),
     ], $site['photos']),
     'social' => array_map(static fn ($x) => ['id' => $x['platform'], 'platform' => $x['label'], 'handle' => $x['handle'], 'url' => $x['url'], 'line' => $x['line'], 'featured' => $x['featured']], $site['socials']),
 ];
@@ -86,11 +88,17 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
         <li><a href="#home" data-nav="home">Home</a></li>
         <li><a href="#about" data-nav="about">About</a></li>
         <li><a href="#gallery" data-nav="gallery">Gallery</a></li>
+<?php if ($collabs): ?>
+        <li><a href="#collabs" data-nav="collabs">Collabs</a></li>
+<?php endif; ?>
         <li><a href="#social" data-nav="social">Social</a></li>
         <li class="nav__indicator" aria-hidden="true"></li>
       </ul>
-      <a class="nav__cta" href="#social"><span><?= e(plain($c['hero']['ctaSecondary'])) ?></span><svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="mobile-menu"><span class="sr-only">Open menu</span><span class="nav__toggle-lines" aria-hidden="true"></span></button>
+      <div class="nav__end">
+        <?= Tpl::like($site, 'site', 'Love this page', 'et-love') ?>
+        <?= Tpl::contactButton('et-contact') ?>
+        <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="mobile-menu"><span class="sr-only">Open menu</span><span class="nav__toggle-lines" aria-hidden="true"></span></button>
+      </div>
     </nav>
   </header>
 
@@ -100,7 +108,10 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
         <li><a href="#home"><span class="menu__num">01</span><span class="menu__label">Home</span></a></li>
         <li><a href="#about"><span class="menu__num">02</span><span class="menu__label">About</span></a></li>
         <li><a href="#gallery"><span class="menu__num">03</span><span class="menu__label">Gallery</span></a></li>
-        <li><a href="#social"><span class="menu__num">04</span><span class="menu__label">Social</span></a></li>
+<?php if ($collabs): ?>
+        <li><a href="#collabs"><span class="menu__num">04</span><span class="menu__label">Collabs</span></a></li>
+<?php endif; ?>
+        <li><a href="#social"><span class="menu__num"><?= $collabs ? '05' : '04' ?></span><span class="menu__label">Social</span></a></li>
       </ol>
     </nav>
     <div class="menu__foot"><p class="label">Find her elsewhere</p><ul class="menu__social" data-social-list></ul></div>
@@ -203,6 +214,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
       </div>
     </section>
 
+    <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'ethereal', 'attrs' => 'data-nav-section="collabs"']); ?>
+
     <section class="social section" id="social" data-nav-section="social" aria-labelledby="social-title" tabindex="-1">
       <header class="folio" data-reveal><span>Nº 06</span><span>Elsewhere</span><span>Follow along</span></header>
       <div class="social__head">
@@ -234,6 +247,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
         <svg class="footer__mono" aria-hidden="true"><use href="#i-mono"/></svg>
         <p class="footer__name"><span><?= e($first) ?></span> <span><?= e($last) ?></span></p>
         <p class="footer__tagline"><?= e(plain($id['tagline'])) ?></p>
+        <?= Tpl::like($site, 'site', 'Love this page', 'yd-like--big et-love-big', 'Love this page') ?>
       </div>
       <ul class="footer__social" data-social-list data-reveal></ul>
       <div class="footer__bottom">
@@ -256,6 +270,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
     </div>
     <div class="lightbox__bottom">
       <div class="lightbox__caption" aria-live="polite"><h2 class="lightbox__title" id="lightbox-title">Photograph</h2><p class="lightbox__meta label" id="lightbox-meta"></p></div>
+      <?= Tpl::like($site, 'p:', 'Like this photograph', 'lightbox__like') ?>
       <div class="lightbox__thumbs" id="lightbox-thumbs" role="group" aria-label="All photographs"></div>
     </div>
   </div>

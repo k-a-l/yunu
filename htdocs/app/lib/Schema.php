@@ -155,4 +155,54 @@ final class Schema
             }
         }
     }
+
+    /** v4: likes — a count per item (editable in the dashboard) and one like per visitor. */
+    private static function migrate4(): void
+    {
+        $id = self::id();
+        $o = self::opts();
+        self::run([
+            "CREATE TABLE IF NOT EXISTS {counters} (k VARCHAR(60) NOT NULL PRIMARY KEY, n INT NOT NULL DEFAULT 0, updated_at INT NOT NULL DEFAULT 0)$o",
+            "CREATE TABLE IF NOT EXISTS {likes} (id $id, k VARCHAR(60) NOT NULL, visitor CHAR(64) NOT NULL, created_at INT NOT NULL DEFAULT 0)$o",
+            'CREATE UNIQUE INDEX {likes}_kv ON {likes} (k, visitor)',
+        ]);
+    }
+
+    /**
+     * Collaborations: companies ({brands}), their products ({products}, one company has many)
+     * and the images of both ({collab_images}: a company's logo and cover, a product's photos).
+     */
+    private static function migrate5(): void
+    {
+        $id = self::id();
+        $o = self::opts();
+        $mysql = Db::driver() !== 'sqlite';
+        self::run([
+            "CREATE TABLE IF NOT EXISTS {brands} (
+                id $id, slug VARCHAR(80) NOT NULL, name VARCHAR(120) NOT NULL, tagline VARCHAR(190) NOT NULL DEFAULT '',
+                about TEXT, website VARCHAR(600) NOT NULL DEFAULT '', link VARCHAR(600) NOT NULL DEFAULT '',
+                label VARCHAR(20) NOT NULL DEFAULT 'collab', code VARCHAR(60) NOT NULL DEFAULT '', code_note VARCHAR(120) NOT NULL DEFAULT '',
+                colors VARCHAR(255) NOT NULL DEFAULT '', promoted SMALLINT NOT NULL DEFAULT 0, visible SMALLINT NOT NULL DEFAULT 1,
+                starts_at INT NOT NULL DEFAULT 0, ends_at INT NOT NULL DEFAULT 0, sort_order INT NOT NULL DEFAULT 0,
+                clicks INT NOT NULL DEFAULT 0, created_at INT NOT NULL DEFAULT 0, updated_at INT NOT NULL DEFAULT 0
+            )$o",
+            'CREATE UNIQUE INDEX {brands}_slug ON {brands} (slug)',
+            "CREATE TABLE IF NOT EXISTS {products} (
+                id $id, brand_id INT UNSIGNED NOT NULL, slug VARCHAR(80) NOT NULL, name VARCHAR(160) NOT NULL,
+                summary VARCHAR(300) NOT NULL DEFAULT '', details TEXT, price DECIMAL(12,2) NULL, sale_price DECIMAL(12,2) NULL,
+                currency VARCHAR(8) NOT NULL DEFAULT 'NPR', link VARCHAR(600) NOT NULL DEFAULT '', code VARCHAR(60) NOT NULL DEFAULT '',
+                code_note VARCHAR(120) NOT NULL DEFAULT '', fields TEXT, colors VARCHAR(255) NOT NULL DEFAULT '',
+                promoted SMALLINT NOT NULL DEFAULT 0, visible SMALLINT NOT NULL DEFAULT 1, sort_order INT NOT NULL DEFAULT 0,
+                clicks INT NOT NULL DEFAULT 0, created_at INT NOT NULL DEFAULT 0, updated_at INT NOT NULL DEFAULT 0"
+                . ($mysql ? ', CONSTRAINT {products}_brand_fk FOREIGN KEY (brand_id) REFERENCES {brands} (id) ON DELETE CASCADE' : '') . "
+            )$o",
+            'CREATE UNIQUE INDEX {products}_brand_slug ON {products} (brand_id, slug)',
+            "CREATE TABLE IF NOT EXISTS {collab_images} (
+                id $id, uid VARCHAR(24) NOT NULL, owner VARCHAR(10) NOT NULL DEFAULT '', owner_id INT NOT NULL DEFAULT 0,
+                role VARCHAR(10) NOT NULL DEFAULT 'image', data TEXT NOT NULL, sort_order INT NOT NULL DEFAULT 0, created_at INT NOT NULL DEFAULT 0
+            )$o",
+            'CREATE UNIQUE INDEX {collab_images}_uid ON {collab_images} (uid)',
+            'CREATE INDEX {collab_images}_owner ON {collab_images} (owner, owner_id)',
+        ]);
+    }
 }

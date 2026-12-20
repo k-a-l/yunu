@@ -26,7 +26,15 @@ $form = static function (array $r, bool $new = false) use ($platforms): string {
     return (string) ob_get_clean();
 };
 ?>
-<p class="lead">Every link opens in a new tab and gets its own scannable QR code on the site.</p>
+<p class="lead">Every link opens in a new tab and gets its own scannable QR code on the site. They also show in the <b>Contact</b> panel that opens from the menu of every theme.</p>
+<form method="post" class="card stack">
+  <?= Auth::csrfField() ?>
+  <input type="hidden" name="action" value="contact.save">
+  <h2><?= F::icon('mail') ?> Contact panel</h2>
+  <p class="muted">Visitors open it from “Contact” in the menu. It lists the links below, “Leave a note” and — if you add one — an email address.</p>
+  <?= F::text('email', 'Email to show (optional)', (string) ($settings['contact']['email'] ?? ''), ['type' => 'email', 'maxlength' => 190, 'autocomplete' => 'off', 'placeholder' => 'Leave empty to show no email', 'help' => 'Anyone can see this address on the site.']) ?>
+  <div class="row"><button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save</button></div>
+</form>
 <?php foreach ($rows as $i => $r): ?>
 <section class="card soc-card">
   <div class="card__head">

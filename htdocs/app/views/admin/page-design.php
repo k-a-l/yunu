@@ -28,9 +28,13 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
       <p class="now-showing"><?= F::icon('eye') ?> Showing right now: <b><?= e(Theme::TEMPLATES[$showing]['emoji'] . ' ' . Theme::TEMPLATES[$showing]['label']) ?></b><?= $activeRule !== null ? ' — scheduled' . (($activeRule['label'] ?? '') !== '' ? ' (“' . e($activeRule['label']) . '”)' : '') . ' · <a href="#schedule">schedule</a>' : '' ?></p>
       <div class="moods">
 <?php foreach (Theme::catalogue() as $m): ?>
-        <label class="mood<?= $m['id'] === $default ? ' is-on' : '' ?>">
+        <label class="mood<?= $m['id'] === $default ? ' is-on' : '' ?><?= $m['id'] === $showing ? ' is-showing' : '' ?>">
           <input type="radio" name="template" value="<?= e($m['id']) ?>"<?= $m['id'] === $default ? ' checked' : '' ?>>
-          <span class="mood__sw" aria-hidden="true"><?php foreach ($m['swatch'] as $sw): ?><i style="background:<?= e($sw) ?>"></i><?php endforeach; ?></span>
+          <?= Admin::themeThumb($site, $m['id'], 'mood__thumb') ?>
+          <span class="mood__flag mood__flag--default">Default</span>
+<?php if ($m['id'] === $showing && $activeRule !== null): ?>
+          <span class="mood__flag mood__flag--live">Live now</span>
+<?php endif; ?>
           <b><?= e($m['emoji'] . ' ' . $m['label']) ?></b><small><?= e($m['mood']) ?></small>
           <span class="mood__desc"><?= e($m['desc']) ?></span>
         </label>

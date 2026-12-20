@@ -13,7 +13,7 @@ if (empty($site['seo']['indexable'])) {
     $lines[] = 'Disallow: /';
 } else {
     $lines[] = 'Allow: /';
-    foreach (['/super-admin/', '/api/', '/app/', '/storage/'] as $path) {
+    foreach (['/super-admin/', '/api/', '/app/', '/storage/', '/go.php'] as $path) {
         $lines[] = 'Disallow: ' . $path;
     }
 }

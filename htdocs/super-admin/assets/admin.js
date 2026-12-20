@@ -481,9 +481,13 @@ function initDesign(root) {
     } catch (err) { console.warn(err); }
   }, 300);
 
+  // The theme cards' little drawings follow the colours being edited, too.
+  const thumbVar = { c_bg: '--tb', c_surface: '--ts', c_ink: '--ti', c_muted: '--tm', c_accent: '--ta', c_accent2: '--t2' };
+  const tint = (field, value) => $$(`.tthumb--${design.dataset.edit}`, design).forEach((th) => th.style.setProperty(thumbVar[field], value));
+
   design.addEventListener('input', (e) => {
     const t = e.target;
-    if (map[t.name]) { post({ vars: { [map[t.name]]: t.value } }); pushDraft(false); }
+    if (map[t.name]) { post({ vars: { [map[t.name]]: t.value } }); tint(t.name, t.value); pushDraft(false); }
     else if (t.name === 'radius') { post({ vars: { '--radius': `${t.value}px` } }); pushDraft(false); }
   });
   const spotThumb = (sel) => {
@@ -501,7 +505,7 @@ function initDesign(root) {
       Object.entries(map).forEach(([field, cssVar]) => {
         const key = field.slice(2);
         const input = design.elements[field];
-        if (input && p[key]) { input.value = p[key].toLowerCase(); post({ vars: { [cssVar]: p[key] } }); }
+        if (input && p[key]) { input.value = p[key].toLowerCase(); post({ vars: { [cssVar]: p[key] } }); tint(field, p[key]); }
       });
       pushDraft(true);
     } else if (t.name === 'frame') { post({ frame: t.value }); pushDraft(false); }
@@ -643,8 +647,237 @@ function initMisc(root) {
   }));
 }
 
+/* ------------------------------------------------------------ collaborations */
+const aicon = (id) => `<svg class="ai" aria-hidden="true" focusable="false"><use href="#a-${id}"/></svg>`;
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const luminance = (hex) => {
+  const v = /^#[0-9a-f]{6}$/i.test(hex) ? hex.slice(1) : '888888';
+  const c = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+/** Same rule as Collabs::inkFor(): the text colour with the better contrast on both ends. */
+const inkFor = (from, to) => {
+  const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const l1 = luminance(from);
+  const l2 = luminance(to);
+  const dark = luminance('#1d1a1c');
+  return Math.min(ratio(dark, l1), ratio(dark, l2)) > Math.min(ratio(1, l1), ratio(1, l2)) ? '#1d1a1c' : '#ffffff';
+};
+const firstSentence = (text, max = 140) => {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^(.{20,}?[.!?])(\s|$)/);
+  const s = m ? m[1] : t;
+  return s.length > max ? `${s.slice(0, max - 1).trim()}…` : s;
+};
+const touch = (el) => el?.dispatchEvent(new Event('input', { bubbles: true }));
+
+async function uploadCollabImage(file, role, maxBytes) {
+  const ready = await preparePhoto(file, Math.max(512 * 1024, (maxBytes || 8e6) * 0.92));
+  const fd = new FormData();
+  fd.append('image', ready);
+  fd.append('role', role);
+  return (await api('collab.image', {}, { form: fd })).image;
+}
+
+function initCollabs(root) {
+  // Gradient: live preview, quick picks, "its own colours" for products.
+  $$('[data-collab-gradient]', root).forEach((box) => {
+    const form = box.closest('form');
+    const preview = $('[data-cgrad-preview]', box);
+    const el = (n) => form.elements[n];
+    const paint = () => {
+      const from = el('color_from').value;
+      const to = el('color_to').value;
+      const choice = el('color_ink').value;
+      const ink = choice === 'light' ? '#ffffff' : choice === 'dark' ? '#1d1a1c' : inkFor(from, to);
+      preview.style.setProperty('--g1', from);
+      preview.style.setProperty('--g2', to);
+      preview.style.setProperty('--ga', `${el('color_angle').value}deg`);
+      preview.style.setProperty('--gi', ink);
+    };
+    box.addEventListener('input', paint);
+    box.addEventListener('change', paint);
+    $$('[data-from]', box).forEach((sw) => sw.addEventListener('click', () => {
+      el('color_from').value = sw.dataset.from;
+      el('color_to').value = sw.dataset.to;
+      touch(el('color_from'));
+      paint();
+    }));
+    const own = $('input[type="checkbox"][name="own_colors"]', box);
+    if (own) {
+      const sync = () => box.classList.toggle('is-off', !own.checked);
+      own.addEventListener('change', sync);
+      sync();
+    }
+    const name = el('name');
+    name?.addEventListener('input', () => { $('[data-cgrad-name]', box).textContent = name.value.trim() || 'Name'; });
+    box.paint = paint;
+    paint();
+  });
+
+  // One image (company logo / cover): upload, change, remove.
+  $$('[data-collab-image]', root).forEach((box) => {
+    const value = $('[data-cimg-value]', box);
+    const file = $('[data-cimg-file]', box);
+    const preview = $('[data-cimg-preview]', box);
+    const state = $('[data-cimg-state]', box);
+    const clear = $('[data-cimg-clear]', box);
+    const pick = $('[data-cimg-pick]', box);
+    box.setImage = (img) => {
+      value.value = img ? img.uid : '';
+      preview.innerHTML = img ? `<img src="${escHtml(img.thumb)}" alt="">` : `<span class="cimg__empty">${aicon('image')}</span>`;
+      clear.hidden = !img;
+      pick.innerHTML = `${aicon('upload')} ${img ? 'Change' : 'Upload'}`;
+      if (box.dataset.role === 'logo') {
+        const logo = $('.cgrad__logo', box.closest('form'));
+        if (logo && img) logo.innerHTML = `<img src="${escHtml(img.thumb)}" alt="">`;
+      }
+      touch(value);
+    };
+    pick.addEventListener('click', () => file.click());
+    clear.addEventListener('click', () => { box.setImage(null); state.textContent = 'Removed — press Save to keep it that way.'; });
+    file.addEventListener('change', async () => {
+      const f = file.files[0];
+      file.value = '';
+      if (!f) return;
+      state.className = 'fld__help';
+      state.textContent = 'Uploading…';
+      pick.disabled = true;
+      try {
+        box.setImage(await uploadCollabImage(f, box.dataset.role, Number(box.dataset.maxBytes)));
+        state.textContent = 'Ready — press Save to keep it.';
+      } catch (err) {
+        state.className = 'fld__help is-bad';
+        state.textContent = err.message;
+      } finally { pick.disabled = false; }
+    });
+  });
+
+  // A product's photos: add several, remove, make one the main photo.
+  $$('[data-collab-images]', root).forEach((box) => {
+    const value = $('[data-cimgs-value]', box);
+    const list = $('[data-cimgs-list]', box);
+    const file = $('[data-cimgs-file]', box);
+    const state = $('[data-cimgs-state]', box);
+    const sync = () => { value.value = $$('[data-uid]', list).map((li) => li.dataset.uid).join(','); touch(value); };
+    box.addImage = (img) => {
+      if ($$('[data-uid]', list).length >= 12 || $(`[data-uid="${CSS.escape(img.uid)}"]`, list)) return;
+      list.insertAdjacentHTML('beforeend', `<li class="cimgs__item" data-uid="${escHtml(img.uid)}"><img src="${escHtml(img.thumb)}" alt=""><button class="cimgs__first" type="button" data-cimgs-first title="Make it the main photo" aria-label="Make it the main photo">${aicon('star')}</button><button class="cimgs__x" type="button" data-cimgs-remove title="Remove" aria-label="Remove this photo">${aicon('trash')}</button></li>`);
+      sync();
+    };
+    list.addEventListener('click', (e) => {
+      const li = e.target.closest('[data-uid]');
+      if (!li) return;
+      if (e.target.closest('[data-cimgs-remove]')) { li.remove(); sync(); }
+      else if (e.target.closest('[data-cimgs-first]')) { list.prepend(li); sync(); }
+    });
+    $('[data-cimgs-pick]', box).addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const files = [...file.files];
+      file.value = '';
+      state.className = 'fld__help';
+      for (const [i, f] of files.entries()) {
+        if ($$('[data-uid]', list).length >= 12) { state.textContent = 'That’s 12 photos — the most a product can have.'; return; }
+        state.textContent = `Uploading ${i + 1} of ${files.length}…`;
+        try { box.addImage(await uploadCollabImage(f, 'image', Number(box.dataset.maxBytes))); } catch (err) {
+          state.className = 'fld__help is-bad';
+          state.textContent = err.message;
+          return;
+        }
+      }
+      if (files.length) state.textContent = 'Added — press Save to keep them.';
+    });
+  });
+
+  // More details (label + value rows).
+  $$('[data-collab-fields]', root).forEach((box) => {
+    const list = $('[data-cfields-list]', box);
+    const tpl = $('[data-cfields-template]', box);
+    $('[data-cfields-add]', box).addEventListener('click', () => {
+      if (list.children.length >= 20) return;
+      list.append(tpl.content.cloneNode(true));
+      $('li:last-child input', list)?.focus();
+    });
+    list.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cfields-remove]');
+      if (!btn) return;
+      const li = btn.closest('li');
+      if (list.children.length > 1) li.remove(); else $$('input', li).forEach((i) => { i.value = ''; });
+      touch($('input', list));
+    });
+  });
+
+  // Fill in from a link: the server reads the page, the form fills itself.
+  $$('[data-collab-fetch]', root).forEach((box) => {
+    const kind = box.dataset.collabFetch;
+    const form = box.parentElement.querySelector(`[data-collab="${kind}"]`);
+    if (!form) return;
+    const url = $('[data-cfetch-url]', box);
+    const go = $('[data-cfetch-go]', box);
+    const state = $('[data-cfetch-state]', box);
+    const fresh = () => (form.elements.id?.value || '0') === '0';
+    const fill = (name, val, onlyEmpty = !fresh()) => {
+      const input = form.elements[name];
+      if (!input || val === null || val === undefined || val === '') return false;
+      if (onlyEmpty && String(input.value).trim() !== '') return false;
+      input.value = val;
+      touch(input);
+      return true;
+    };
+    const run = async () => {
+      const link = url.value.trim();
+      if (!/^https?:\/\//i.test(link)) { state.className = 'cfetch__state is-bad'; state.textContent = 'Paste a full link that starts with https://'; url.focus(); return; }
+      go.disabled = true;
+      go.classList.add('is-busy');
+      state.className = 'cfetch__state';
+      state.textContent = kind === 'brand' ? 'Reading the website… (this can take a few seconds)' : 'Reading the product page… (this can take a few seconds)';
+      try {
+        const j = await api('collab.fetch', { url: link, kind });
+        let host = '';
+        try { host = new URL(j.url).hostname.replace(/^www\./, ''); } catch { /* keep empty */ }
+        if (kind === 'brand') {
+          fill('name', j.name);
+          fill('about', j.description);
+          fill('tagline', firstSentence(j.description, 120), true);
+          try { fill('website', new URL(j.url).origin, true); } catch { /* not a URL */ }
+          const logoBox = $('[data-collab-image][data-role="logo"]', form);
+          const coverBox = $('[data-collab-image][data-role="cover"]', form);
+          if (j.logo && logoBox && (fresh() || !$('[data-cimg-value]', logoBox).value)) logoBox.setImage(j.logo);
+          if (j.cover && coverBox && (fresh() || !$('[data-cimg-value]', coverBox).value)) coverBox.setImage(j.cover);
+        } else {
+          fill('name', j.name);
+          fill('details', j.description);
+          fill('summary', firstSentence(j.description), true);
+          fill('link', j.url, true);
+          if (j.price !== null && j.price !== undefined) fill('price', String(j.price));
+          if (j.currency && form.elements.currency && [...form.elements.currency.options].some((o) => o.value === j.currency)) { form.elements.currency.value = j.currency; touch(form.elements.currency); }
+          (j.images || []).forEach((img) => $('[data-collab-images]', form)?.addImage(img));
+        }
+        const own = $('input[type="checkbox"][name="own_colors"]', form);
+        if (j.colors && (kind === 'brand' ? fresh() : own?.checked)) {
+          form.elements.color_from.value = j.colors.from;
+          form.elements.color_to.value = j.colors.to;
+          touch(form.elements.color_from);
+          $('[data-collab-gradient]', form)?.paint?.();
+        }
+        state.className = 'cfetch__state is-ok';
+        state.textContent = `Filled in from ${host || 'the page'}. Check everything, then press ${kind === 'brand' ? (fresh() ? 'Add company' : 'Save company') : (fresh() ? 'Add product' : 'Save product')}.${(j.notes || []).length ? ` (${j.notes.join(' ')})` : ''}`;
+      } catch (err) {
+        state.className = 'cfetch__state is-bad';
+        state.textContent = err.message;
+      } finally {
+        go.disabled = false;
+        go.classList.remove('is-busy');
+      }
+    };
+    go.addEventListener('click', run);
+    url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+  });
+}
+
 function init(root) {
   initMisc(root);
+  initCollabs(root);
   initUploads(root);
   initSortable(root);
   initFocal(root);

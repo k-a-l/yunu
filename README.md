@@ -4,7 +4,19 @@ The personal site of **Yuneesha (Yunisha) Dhungana**, built in PHP and MySQL for
 
 [![Deploy to InfinityFree](https://github.com/k-a-l/yunu/actions/workflows/deploy.yml/badge.svg)](https://github.com/k-a-l/yunu/actions/workflows/deploy.yml)
 
-- **9 moods.** Blossom (cute, the default), Ethereal (the original 3D edition), Diary, Noir, Editorial, Natural, Festive (marigolds and diyos for Tihar and Dashain), Golden Hour and Minimal. Each shows the same content in its own layout, and visitors can switch between them.
+- **9 moods, each with its own layout.** The same words and photos, told 9 different ways, and visitors can switch between them:
+  - **Blossom** (the default): a sticker book with a heart on the cover photo, a bubbly photo wall, flip cards and chat bubbles.
+  - **Ethereal**: the original 3D edition with the glass jewel.
+  - **Diary**: a notebook with taped polaroids, a corkboard of pinned photos, sticky notes and a letter in an envelope.
+  - **Noir**: a film with opening titles, a film-strip gallery and rolling credits.
+  - **Editorial**: a magazine issue with a cover, an interview, a portfolio spread and a contents bar that follows your reading.
+  - **Natural**: a field journal where a vine grows as you scroll, with herbarium sheets and seed packets.
+  - **Festive**: marigold garlands, lamps visitors light one by one, and an album in arches, for Tihar and Dashain.
+  - **Golden Hour**: one evening, where the sky turns from afternoon to night as you scroll.
+  - **Minimal**: one quiet column, with the gallery as an index that previews each photo.
+- **Hearts.** Every photo has a heart, and there is one big heart for the whole page. Visitors can tap it or double-tap a photo (Instagram-style), and first-time visitors see a short tap-to-like hint. Each browser counts once, and the counts show on the site. On the dashboard's **Likes** page you can switch the photo hearts and the page heart on or off separately, hide the numbers, or set any count yourself.
+- **Collaborations.** The companies she works with and their products, each in the company's own colour gradient, in every theme (with a "Collabs" link in the menu). Tapping a company or product opens its details, with Visit / Buy buttons to the company's referral link, the promo code to copy, and a link of its own to share. Add them by hand or paste a link and let the dashboard read the name, price, photos, logo and colours. Promoted items can also pop up as **flash cards** (like stories) that move on by themselves, with Skip, Visit and pause buttons; you choose when they start, how long each one shows, how often visitors see them and between which dates. Each Visit / Buy is counted (no personal data kept), and companies can show between set dates for campaigns.
+- **Contact in every menu.** "Contact" opens a panel with her social profiles, an email (if you add one under **Social links**), "Leave a note" and the chatbot. On phones it slides up from the bottom.
 - **Default theme and schedule.** Pick the theme everyone sees, or let themes switch by themselves on dates (every year if you like), at times of day or on weekdays: Festive for Tihar, Golden Hour in the evenings, and so on.
 - **Theme button.** Show or hide the visitors' palette button, and choose which themes it offers. On phones it opens as a scrollable sheet.
 - **Photos for each theme.** Any theme can have its own main, about and story photos (upload them right there), which switch in by themselves whenever that theme shows.
@@ -17,7 +29,7 @@ The personal site of **Yuneesha (Yunisha) Dhungana**, built in PHP and MySQL for
   - or with any OpenAI-compatible API key, which is stored **encrypted in the database** and used only by the server;
   - with a built-in offline brain if both fail.
 - **Notes.** Visitors can leave a "little note", with their email if they'd like an answer. You read them in the dashboard inbox and reply by email right there.
-- **A quick dashboard.** Saving never reloads the page: you stay where you were, a small message confirms it, and removals (schedule rules, notes) can be undone. Every page has a Back button, Ctrl/Cmd+S saves, and you're warned before leaving with unsaved changes.
+- **A quick dashboard.** Saving never reloads the page: you stay where you were, a small message confirms it, and removals (schedule rules, notes) can be undone. Every page has a Back button, Ctrl/Cmd+S saves, and you're warned before leaving with unsaved changes. The menu is grouped (Your site, Look & feel, Visitors, Settings), and the theme picker shows a small drawing of each theme in its own colours.
 - **Email sign-in.** You sign in with your email and password (plus optional two-factor). "Forgot your password?" emails a one-time link, and email addresses are confirmed by link. Mail goes out through an SMTP account you add in the dashboard, such as Gmail with an App Password, because InfinityFree blocks PHP's own mail.
 - **Generated files.** `robots.txt` (AI crawlers blocked if you choose), `sitemap.xml`, `site.webmanifest` and `/.well-known/security.txt` are all built automatically.
 
@@ -29,19 +41,21 @@ The full brief is in [`docs/MASTER_PROMPT.md`](docs/MASTER_PROMPT.md).
 htdocs/                    → uploaded to the account's web folder (/htdocs/ or /<domain>/htdocs/)
   index.php                public site (renders the active mood from a cache)
   super-admin/             the dashboard (+ api.php for uploads and the live preview)
-  api/                     companion.php (the chatbot with a key) · note.php (visitor notes)
+  api/                     companion.php (the chatbot with a key) · note.php (visitor notes) · like.php (hearts)
+  go.php                   Visit / Buy buttons of Collaborations: counts the click, then opens the saved link
   app/                     PHP library, templates, seed content (blocked from the web)
   assets/                  shared CSS/JS, mood styles, fonts, icons
   media/seed/              the original photos in every size · media/uploads/ new uploads
   storage/                 cache, encryption key, clean photo masters, logs (blocked)
 tools/                     smoke test, config writer, dev router, seed builder
-database/yunudb.sql        the same tables + starting content, for a phpMyAdmin import
+database/yunudb.sql        the same tables + starting content, for a phpMyAdmin import (a fresh start)
+database/upgrade-v5.sql    adds the newer tables to a database that already has content (keeps everything)
 .github/workflows/deploy.yml   checks → FTPS deploy with retries
 ```
 
 ## One-time setup
 
-1. **Create the database.** In the InfinityFree control panel (account `if0_38007276`), go to **MySQL Databases** and create `yunudb`. Its full name becomes `if0_38007276_yunudb`. The same page shows the **MySQL hostname**, like `sql123.infinityfree.com`. The site creates its tables by itself on the first visit; to set them up yourself instead, import `database/yunudb.sql` with phpMyAdmin.
+1. **Create the database.** In the InfinityFree control panel (account `if0_38007276`), go to **MySQL Databases** and create `yunudb`. Its full name becomes `if0_38007276_yunudb`. The same page shows the **MySQL hostname**, like `sql123.infinityfree.com`. The site creates its tables by itself on the first visit; to set them up yourself instead, import `database/yunudb.sql` with phpMyAdmin. A database that already has content needs nothing: new tables are added on the next visit (or import `database/upgrade-v5.sql`, which only adds what's missing).
 2. **Add the secret and the hostname.** In GitHub, open **Settings → Secrets and variables → Actions**:
    - **Secrets** tab: `FTP_PASSWORD` = your InfinityFree account password. InfinityFree uses the same password for FTP and MySQL.
    - **Secrets** tab: `ADMIN_EMAIL` = the email that will own the dashboard. Only this address can create the dashboard account, so nobody else can claim it first.
@@ -85,6 +99,27 @@ Open **Themes & look**:
 - **Theme schedule.** Press **Add a rule**, pick a quick start (Evenings, Sat & Sun, A few days, Every year) or fill it in yourself: a theme, optional dates (tick **Every year** for things like Tihar or a birthday), an optional time window (it can run past midnight, like 19:00 → 06:00) and optional weekdays. Each rule then shows as a card: the switch turns it on or off, the arrows reorder it (the first match from the top wins), **Edit** changes it, and the bin removes it at once, with **Undo** in the message that follows. **Remove all** clears the schedule (also undoable). Times follow Asia/Kathmandu.
 
 A visitor who picks a theme with the palette button still sees their choice on that visit.
+
+## Hearts (likes)
+
+- Visitors tap ♥ on a photo, or double-tap the photo. One more tap takes the like back, but a double-tap only ever likes. The big heart in the menu or footer likes the whole page. The viewer that opens a photo has its own heart too.
+- On a first visit, a short hint shows how to like ("Tap ♥ to like — or double-tap the photo") once the photos come into view. It shows once per browser and goes away at the first tap.
+- **Dashboard → Likes:** switch the hearts on photos and the heart for the whole page on or off separately (with both off, no hearts show at all), show or hide the numbers, and switch the first-visit hint. Under **Counts**, every photo and the whole page has the number visitors see. Change any number and press **Save counts**, and new hearts add to it. **Real taps** shows how many hearts visitors actually gave.
+- **How likes are counted:** each browser gets a random id in a cookie, stored only as a keyed hash, so the same browser can't like twice. There are no accounts and no tracking, and there are limits per visitor and per day against floods. Public pages read the counts from a small cache file, never the database, and the cache is refreshed after every like.
+
+## Collaborations
+
+- **Dashboard → Collaborations → Add a company.** Paste the company's website and press **Read the page**: its name, description, logo, a cover image and its colour are filled in for you (check them, then save). Or type everything yourself. Then set:
+  - **Colours:** two colours, the direction and the text colour (automatic picks white or dark text, whichever reads better), or one of the quick picks. The preview shows the card as visitors will see it.
+  - **Referral link:** the link the company gave you. Visit buttons open it; empty means their website.
+  - **Label:** Collaboration, Paid partnership, Brand ambassador, Affiliate link, Gifted, or no label. Promo code and what it gives.
+  - **Show from / until:** for campaigns, the company appears and disappears by itself.
+  - **Promote it ★:** its card joins the flash cards (when none of its products are promoted).
+- **Add a product** under a company: paste the product page to fill in the name, price, description and up to 4 photos, or type them. Price, sale price (shown with the old price crossed out) and currency; the buy link (your referral link; empty means the company's); **More details** for anything else (size, colour, material, delivery…); up to 12 photos (★ makes one the main photo; PNGs with a transparent background float on the colours); its own colours if it should look different from the company.
+- **On the site:** the section shows in every theme (in the theme's own style) with a "Collabs" link in the menu. Each company card opens the details: about, products, Visit, the promo code with a Copy button, and Share. Every company and product has a link of its own (`…/#collab/company/product`) to send to people.
+- **Flash cards:** switch them on in the **Flash cards** box: wait before showing (seconds), seconds per card, move on by itself (or wait for Skip), how often (every visit to a page, once per visit, once a day, once a week), the most cards to show, and optional first and last days. Visitors can pause, skip, go back (tap left/right or use the arrow keys), open the details, buy, or close them. **Preview on the site** shows them right away.
+- **Clicks:** each Visit / Buy goes through `/go.php`, which adds one click (once per visitor and hour, never for bots) and opens the saved link. Only links saved in the dashboard can be opened through it. The numbers show in the dashboard; **Start from zero** resets them. The section can be hidden while flash cards keep working.
+- A note under the section ("Some links are referral links from the brands.") can be changed or left empty. The System backup lists the collaborations for your records (their images are not in it).
 
 ## Notes and email replies
 
@@ -143,7 +178,7 @@ Open http://localhost:8080, and http://localhost:8080/super-admin (on this local
 ## Checks
 
 ```bash
-php tools/smoke-test.php                        # renders every mood, checks private paths, sign-in, password reset, the theme schedule and note replies
+php tools/smoke-test.php                        # renders every mood, checks private paths, sign-in, password reset, the theme schedule, note replies, hearts, the contact panel and collaborations
 npx --yes html-validate@9 smoke-output/*.html   # validates the rendered HTML
 ```
 CI runs both, plus PHP and JavaScript syntax checks, before every deploy.

@@ -158,6 +158,39 @@ return [
             'enabled' => true,
         ],
 
+        // Hearts on photos and one for the whole site; counts can be changed in the dashboard.
+        'likes' => [
+            'enabled'    => true,   // older master switch (both kinds); kept for saved settings
+            'photos'     => true,   // a heart on every photo (and double-tap to like)
+            'site'       => true,   // one heart for the whole page
+            'showCounts' => true,
+            'demo'       => true,   // a one-time "tap to like" hint for first-time visitors
+        ],
+
+        // Collaborations with companies: the section on the site and the flash cards.
+        'collabs' => [
+            'enabled'    => true,
+            'kicker'     => 'Collaborations',
+            'title'      => 'Brands I’ve *worked with*',
+            'intro'      => 'Companies I’ve collaborated with and the products I share. Tap one to see everything.',
+            'disclosure' => 'Some links are referral links from the brands.',
+            'flash' => [
+                'enabled'   => false,
+                'delay'     => 6,        // seconds after the page opens
+                'seconds'   => 6,        // per card
+                'autoplay'  => true,     // move on by itself (Skip always works)
+                'frequency' => 'session', // every | session | day | week
+                'max'       => 5,
+                'from'      => '',       // Y-m-d, optional
+                'to'        => '',
+            ],
+        ],
+
+        // The Contact panel in every theme's menu. Empty email = not shown.
+        'contact' => [
+            'email' => '',
+        ],
+
         // Install as an app (PWA) + offline mode. Empty names fall back to the identity.
         'pwa' => [
             'enabled'       => true,

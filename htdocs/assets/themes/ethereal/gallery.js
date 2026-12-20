@@ -180,6 +180,11 @@ export function initGallery(config, { reduced = false, lock, unlock, onOpen, onC
     items.forEach((it) => io.observe(it.el));
   }
 
+  /* ---------- hearts: show this visitor's own likes, then the first-visit demo ---------- */
+  const likes = window.YD?.likes;
+  if (likes) items.forEach((it) => it.data.uid && likes.paint(`p:${it.data.uid}`));
+  window.YD?.demo?.start();
+
   /* ---------- lightbox ---------- */
   const lightbox = createLightbox({ lock, unlock, onOpen, onClose, reduced });
   items.forEach((it) => {
@@ -264,6 +269,11 @@ function buildItem(data, i) {
   )}</span><span class="g-item__meta">${escapeHtml(data.meta || '')}</span>`;
 
   fig.append(btn, cap);
+  // Hearts (rendered by the server, so the markup matches every other theme).
+  if (data.like) {
+    fig.insertAdjacentHTML('beforeend', data.like);
+    fig.dataset.ydDemo = '';
+  }
   return fig;
 }
 
@@ -312,6 +322,12 @@ function createLightbox({ lock, unlock, onOpen, onClose, reduced }) {
     total.textContent = pad(list.length);
     title.textContent = item.title || 'Photograph';
     meta.textContent = item.meta || '';
+    const like = el.querySelector('.lightbox__like');
+    if (like && item.uid) {
+      like.dataset.ydLike = `p:${item.uid}`;
+      like.setAttribute('aria-label', `Like “${item.title || 'this photograph'}”`);
+      window.YD?.likes?.paint(like.dataset.ydLike);
+    }
     thumbs.querySelectorAll('button').forEach((b, i) => {
       if (i === index) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');

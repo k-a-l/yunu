@@ -99,6 +99,15 @@ final class Companion
         if ($socials) {
             $lines[] = 'Find her on: ' . implode('; ', $socials);
         }
+        $collabs = [];
+        foreach (array_slice(Collabs::live($site), 0, 12) as $b) {
+            $names = array_slice(array_map(static fn ($p) => $p['name'] . ($p['sale'] !== '' ? ' (' . $p['sale'] . ', was ' . $p['price'] . ')' : ($p['price'] !== '' ? ' (' . $p['price'] . ')' : '')), $b['products']), 0, 8);
+            $collabs[] = $b['name'] . ($b['labelText'] !== '' ? ' [' . $b['labelText'] . ']' : '') . ($b['code'] !== '' ? ' — code ' . $b['code'] . ($b['codeNote'] !== '' ? ' (' . $b['codeNote'] . ')' : '') : '')
+                . ($names ? ': ' . implode(', ', $names) : '');
+        }
+        if ($collabs) {
+            $lines[] = 'Brand collaborations (see the Collaborations section of the site; buy links are on each product): ' . implode('; ', $collabs);
+        }
         $titles = array_slice(array_filter(array_map(static fn ($p) => $p['title'], (array) ($site['photos'] ?? []))), 0, 12);
         $lines[] = 'This website: sections Home, About, Gallery (' . count((array) ($site['photos'] ?? [])) . ' photos'
             . ($titles ? ': ' . implode(', ', $titles) : '') . '), social links with QR codes'

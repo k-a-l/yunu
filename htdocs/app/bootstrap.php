@@ -7,8 +7,8 @@
  */
 defined('YD') || exit;
 
-const YD_VERSION = '2.4.0';
-const YD_SCHEMA  = 3;
+const YD_VERSION = '2.6.0';
+const YD_SCHEMA  = 5;
 
 define('YD_ROOT', dirname(__DIR__));      // htdocs/
 define('YD_APP', __DIR__);                // htdocs/app

@@ -119,8 +119,11 @@ foreach ($moods as $mood) {
     $check(is_file("$docroot/app/templates/$mood/template.php") && is_file("$docroot/assets/themes/$mood/style.css"), "mood “{$mood}” has a template and a stylesheet");
     [$s, , $html] = $http('GET', '/?mood=' . $mood);
     $check($s === 200 && str_contains($html, 'data-template="' . $mood . '"') && $clean($html), "mood “{$mood}” renders");
+    $check(str_contains($html, 'id="yd-contact"') && str_contains($html, 'data-yd-contact-open') && str_contains($html, 'data-yd-like="site"') && preg_match('/data-yd-like=(?:"|\\\\u0022)p:[a-z0-9]+/', $html), "mood “{$mood}”: Contact in the menu, a heart for the site and hearts on photos");
     file_put_contents("$out/$mood.html", $html);
 }
+[, , $html] = $http('GET', '/');
+$check(str_contains($html, 'id="yd-contact"') && str_contains($html, 'data-yd-contact-open') && str_contains($html, 'data-yd-like="site"') && str_contains($html, 'data-yd-like="p:'), 'Blossom: Contact in the menu, hearts for the site and photos');
 [$s, , $html] = $http('GET', '/contact');
 $check($s === 200, '/contact renders');
 [$s, , $body] = $http('GET', '/robots.txt');
@@ -167,13 +170,19 @@ $check($s === 200 && str_contains($html, 'name="action" value="setup"') && str_c
 $check($s === 200 && str_contains($html, 'not the owner email'), 'setup refuses an email that is not ADMIN_EMAIL');
 [$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'setup', 'email' => 'Owner@Example.com', 'password' => $pw, 'confirm' => $pw]);
 $check($s === 303 && str_contains($headers, 'p=dashboard'), 'owner account created with email and signed in');
-foreach (['dashboard', 'content', 'photos', 'socials', 'design', 'companion', 'protection', 'seo', 'notes', 'account', 'email', 'app', 'system'] as $page) {
+foreach (['dashboard', 'content', 'photos', 'socials', 'collabs', 'design', 'companion', 'protection', 'seo', 'notes', 'likes', 'account', 'email', 'app', 'system'] as $page) {
     [$s, , $html] = $http('GET', '/super-admin/?p=' . $page);
     $check($s === 200 && $clean($html) && str_contains($html, 'class="main"'), "dashboard page: $page");
     if ($page === 'email' || $page === 'account') {
         file_put_contents("$out/admin-$page.html", $html);
     }
 }
+[, , $html] = $http('GET', '/super-admin/?p=dashboard');
+preg_match_all('#<a href="/super-admin/\\?p=([a-z]+)"#', explode('</nav>', explode('class="side__nav"', $html)[1] ?? '')[0], $navKeys);
+$check(count($navKeys[1]) === 15 && count(array_unique($navKeys[1])) === 15 && substr_count($html, 'class="side__group"') === 4, 'the menu lists every page once, in four groups');
+$check(str_contains($html, 'class="tthumb tthumb--blossom') && str_contains($html, 'tile--theme'), 'home shows the current theme as a little drawing');
+[, , $html] = $http('GET', '/super-admin/?p=design');
+$check(substr_count($html, 'class="tthumb tthumb--') >= 9 && str_contains($html, 'mood__flag--default'), 'theme picker draws every theme');
 [$s] = $http('POST', '/super-admin/api.php?action=photo.reorder', [], ['X-CSRF-Token: wrong']);
 $check($s === 403, 'dashboard API rejects a bad CSRF token');
 
@@ -364,6 +373,248 @@ $pdo->exec("UPDATE yd_settings SET v = '2' WHERE k = 'schema_version'");
 $pdo = null;
 [, , $html] = $http('GET', '/super-admin/?p=notes');
 $check(substr_count($html, 'value="note.reply"') === 2 && str_contains($html, 'old.friend@example.com'), 'upgrade to schema 3 makes older notes with an email replyable');
+
+echo "Hearts and the contact panel\n";
+$likeJar = static fn (): string => (string) tempnam(sys_get_temp_dir(), 'ydvisitor');
+$likeApi = static function (string $method, ?array $data, string $jar, bool $ajaxHeader = true) use ($base): array {
+    $ch = curl_init($base . '/api/like.php');
+    $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar,
+        CURLOPT_HTTPHEADER => array_merge(['Origin: ' . $base, 'Content-Type: application/json'], $ajaxHeader ? ['X-Requested-With: yd'] : [])];
+    if ($method === 'POST') {
+        $opts[CURLOPT_POST] = true;
+        $opts[CURLOPT_POSTFIELDS] = json_encode($data);
+    }
+    curl_setopt_array($ch, $opts);
+    $raw = (string) curl_exec($ch);
+    return [(int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), (array) json_decode($raw, true)];
+};
+[$v1, $v2, $v3] = [$likeJar(), $likeJar(), $likeJar()];
+[$s, $j] = $likeApi('GET', null, $v1);
+$check($s === 200 && !empty($j['ok']) && is_array($j['counts'] ?? null), 'GET /api/like.php gives the counts');
+[$s] = $likeApi('POST', ['k' => 'site', 'on' => true], $v1, false);
+$check($s === 405, 'a like without the site’s header is refused');
+[$s, $j] = $likeApi('POST', ['k' => 'site', 'on' => true], $v1);
+$check($s === 200 && ($j['n'] ?? null) === 1 && ($j['on'] ?? null) === true, 'a visitor likes the whole site');
+[$s, $j] = $likeApi('POST', ['k' => 'site', 'on' => true], $v1);
+$check($s === 200 && ($j['n'] ?? null) === 1, 'the same browser liking again does not count twice');
+[$s, $j] = $likeApi('POST', ['k' => 'site', 'on' => true], $v2);
+$check(($j['n'] ?? null) === 2, 'a second visitor adds a heart');
+[$s, $j] = $likeApi('POST', ['k' => 'site', 'on' => false], $v1);
+$check(($j['n'] ?? null) === 1, 'tapping again takes the like back');
+[$s, $j] = $likeApi('POST', ['k' => 'p:doesnotexist', 'on' => true], $v1);
+$check($s === 404, 'a heart for a photo that is not on the site is refused');
+[, , $home] = $http('GET', '/');
+preg_match('/data-yd-like="(p:[a-z0-9]+)"/', $home, $pm);
+$photoKey = $pm[1] ?? '';
+[$s, $j] = $likeApi('POST', ['k' => $photoKey, 'on' => true], $v3);
+[, , $home] = $http('GET', '/');
+$check($photoKey !== '' && ($j['n'] ?? null) === 1 && preg_match('/data-yd-like="' . preg_quote($photoKey, '/') . '"[^>]*>.*?data-yd-like-n>1</s', $home), 'a photo heart counts and the page shows the new number');
+$check(str_contains($home, '"likes":{"enabled":true') && str_contains($home, '"endpoint":"/api/like.php"'), 'the page tells the script where hearts go');
+[, , $html] = $http('GET', '/super-admin/?p=likes');
+file_put_contents("$out/admin-likes.html", $html);
+$check(str_contains($html, 'name="n[site]"') && str_contains($html, 'name="n[' . $photoKey . ']"') && preg_match('/name="n\[site\]"[^>]*value="1"/', $html), 'Likes page lists the whole site and every photo with their counts');
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'likes.counts', 'n' => ['site' => '250', $photoKey => '12', 'p:doesnotexist' => '9']], $ajax);
+[$s2, $j] = $likeApi('GET', null, $v1);
+$check(($j['counts']['site'] ?? null) === 250 && ($j['counts'][$photoKey] ?? null) === 12 && !isset($j['counts']['p:doesnotexist']), 'the owner sets the counts (unknown photos are ignored)');
+[, $j] = $likeApi('POST', ['k' => 'site', 'on' => true], $v3);
+$check(($j['n'] ?? null) === 251, 'new hearts add to the number the owner set');
+[, , $home] = $http('GET', '/');
+$check(preg_match('/data-yd-like="site"[^>]*>.*?data-yd-like-n>251</s', $home) === 1, 'the site shows the updated count');
+[, , $html] = $http('GET', '/super-admin/?p=likes');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'likes.save', 'showCounts' => '1', 'demo' => '1']);
+[, , $home] = $http('GET', '/');
+[$s2] = $likeApi('GET', null, $v1);
+$check($s === 303 && !str_contains($home, 'data-yd-like=') && str_contains($home, '"likes":null') && $s2 === 403, 'switching hearts off removes them from the site and the API');
+[, , $html] = $http('GET', '/super-admin/?p=likes');
+$check(str_contains($html, 'name="photos"') && str_contains($html, 'name="site"') && str_contains($html, 'name="showCounts"'), 'Likes page has separate switches for photos, the whole page and the numbers');
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'likes.save', 'photos' => '1', 'site' => '1', 'demo' => '1']);
+[, , $home] = $http('GET', '/');
+$check(str_contains($home, 'data-yd-like="site"') && !str_contains($home, 'data-yd-like-n') && str_contains($home, '"showCounts":false'), 'hearts back on, with the numbers hidden');
+[, , $html] = $http('GET', '/super-admin/?p=likes');
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'likes.save', 'site' => '1', 'showCounts' => '1', 'demo' => '1']);
+[, , $home] = $http('GET', '/');
+[$sp] = $likeApi('POST', ['k' => $photoKey, 'on' => true], $v2);
+[$ss, $j] = $likeApi('POST', ['k' => 'site', 'on' => true], $v2);
+$check(str_contains($home, 'data-yd-like="site"') && !str_contains($home, 'data-yd-like="p:') && str_contains($home, '"photos":false') && $sp >= 400 && $ss === 200, 'photo hearts off: only the page heart shows, and the API refuses photo hearts');
+[, , $html] = $http('GET', '/super-admin/?p=likes');
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'likes.save', 'photos' => '1', 'showCounts' => '1', 'demo' => '1']);
+[, , $home] = $http('GET', '/?mood=noir');
+[$ss] = $likeApi('POST', ['k' => 'site', 'on' => false], $v2);
+$check(!str_contains($home, 'data-yd-like="site"') && str_contains($home, 'data-yd-like="p:') && $ss >= 400, 'page heart off: photos keep their hearts, the page heart is gone (also from the API)');
+[, , $html] = $http('GET', '/super-admin/?p=likes');
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'likes.save', 'photos' => '1', 'site' => '1', 'showCounts' => '1', 'demo' => '1']);
+[, , $html] = $http('GET', '/super-admin/?p=socials');
+[$s, , $html2] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'contact.save', 'email' => 'not an email'], $ajax);
+$check(str_contains($html2, 'flash--error'), 'the contact panel refuses a mistyped email');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'contact.save', 'email' => 'Hello@Example.com']);
+[, , $home] = $http('GET', '/?mood=noir');
+$check($s === 303 && str_contains($home, 'href="mailto:hello@example.com"'), 'an email added in the dashboard shows in every theme’s contact panel');
+foreach ([$v1, $v2, $v3] as $jarFile) {
+    @unlink($jarFile);
+}
+
+echo "Collaborations\n";
+$browserUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+$go = static function (string $query, string $ua) use ($base): array {
+    $ch = curl_init($base . '/go.php?' . $query);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true, CURLOPT_FOLLOWLOCATION => false, CURLOPT_USERAGENT => $ua]);
+    $raw = (string) curl_exec($ch);
+    return [(int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), preg_match('/^Location:\s*(\S+)/mi', $raw, $m) ? $m[1] : ''];
+};
+$adminApi = static function (string $action, array $fields, string $csrf) use ($base, $jar): array {
+    $ch = curl_init($base . '/super-admin/api.php?action=' . $action);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_POSTFIELDS => $fields, CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar,
+        CURLOPT_HTTPHEADER => ['Origin: ' . $base, 'X-CSRF-Token: ' . $csrf], CURLOPT_TIMEOUT => 60]);
+    $raw = (string) curl_exec($ch);
+    return [(int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), (array) json_decode($raw, true)];
+};
+$clicks = static function (string $table, int $id) use ($db): int {
+    $pdo = new PDO('sqlite:' . $db);
+    return (int) $pdo->query("SELECT clicks FROM yd_$table WHERE id = " . $id)->fetchColumn();
+};
+[, , $home] = $http('GET', '/');
+$check(!str_contains($home, 'id="collabs"') && !str_contains($home, 'href="#collabs"') && !str_contains($home, 'collabs.js'), 'no Collaborations section, menu link or script before a company is added');
+[, , $html] = $http('GET', '/super-admin/?p=collabs');
+file_put_contents("$out/admin-collabs-empty.html", $html);
+$check(str_contains($html, '?p=collabs&amp;brand=new') && str_contains($html, 'value="collabs.save"') && str_contains($html, 'value="collabs.flash"'), 'Collaborations page: add a company, the section and the flash cards');
+$csrf = $csrfOf($html);
+$logoUid = '';
+$photoUid = '';
+if (function_exists('imagecreatetruecolor')) {
+    $png = sys_get_temp_dir() . '/yd-smoke-logo-' . getmypid() . '.png';
+    $im = imagecreatetruecolor(240, 240);
+    imagealphablending($im, false);
+    imagesavealpha($im, true);
+    imagefill($im, 0, 0, imagecolorallocatealpha($im, 0, 0, 0, 127));
+    imagefilledellipse($im, 120, 120, 200, 200, imagecolorallocate($im, 180, 88, 122));
+    imagepng($im, $png);
+    [$s, $j] = $adminApi('collab.image', ['role' => 'logo', 'image' => new CURLFile($png, 'image/png', 'logo.png')], $csrf);
+    $logoUid = (string) ($j['image']['uid'] ?? '');
+    $check($s === 200 && $logoUid !== '' && !empty($j['image']['alpha']) && str_ends_with((string) ($j['image']['src'] ?? ''), '.png'), 'a logo uploads and keeps its transparent background (PNG)');
+    $jpg = sys_get_temp_dir() . '/yd-smoke-photo-' . getmypid() . '.jpg';
+    $im = imagecreatetruecolor(900, 700);
+    imagefill($im, 0, 0, imagecolorallocate($im, 240, 200, 210));
+    imagejpeg($im, $jpg, 85);
+    [$s, $j] = $adminApi('collab.image', ['role' => 'image', 'image' => new CURLFile($jpg, 'image/jpeg', 'photo.jpg')], $csrf);
+    $photoUid = (string) ($j['image']['uid'] ?? '');
+    $check($s === 200 && $photoUid !== '' && empty($j['image']['alpha']) && str_contains((string) ($j['image']['srcset'] ?? ''), '480w'), 'a product photo uploads as JPEG + WebP sizes');
+    @unlink($png);
+    @unlink($jpg);
+    [$s, $j] = $adminApi('collab.image', ['role' => 'image', 'image' => new CURLFile(__FILE__, 'image/png', 'fake.png')], $csrf);
+    $check($s === 422 && empty($j['ok']), 'a file that is not an image is refused');
+} else {
+    echo "  · GD is not installed here: image uploads not tested\n";
+}
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrf, 'action' => 'collab.brand.save', 'id' => '0', 'name' => '', 'website' => 'https://example.com'], $ajax);
+$check(str_contains($html, 'flash--error') && str_contains($html, 'Give the company a name'), 'a company needs a name');
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrf, 'action' => 'collab.brand.save', 'id' => '0', 'name' => 'Glow & Co', 'website' => 'javascript:alert(1)'], $ajax);
+$check(str_contains($html, 'flash--error') && str_contains($html, 'should start with https://'), 'only https:// links are accepted');
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrf, 'action' => 'collab.brand.save', 'id' => '0', 'name' => 'Glow & Co', 'tagline' => 'Clean skincare <b>from Nepal</b>',
+    'about' => "Small batches.\nCruelty free.", 'website' => 'https://glow.example.com/', 'link' => 'https://glow.example.com/?ref=yuneesha', 'label' => 'paid', 'code' => 'YUNU10', 'code_note' => '10% off',
+    'color_from' => '#f7c6d3', 'color_to' => '#b4587a', 'color_angle' => '150', 'color_ink' => 'auto', 'visible' => '1', 'logo' => $logoUid], $ajax);
+$brandId = preg_match('/brand=(\d+)/', $xUrl($headers), $m) ? (int) $m[1] : 0;
+$check($brandId > 0 && str_contains($html, 'Glow &amp; Co') && str_contains($html, 'data-collab="brand"'), 'company saved; the editor stays open on it');
+file_put_contents("$out/admin-collabs-company.html", $html);
+$csrf = $csrfOf($html);
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrf, 'action' => 'collab.product.save', 'brand_id' => (string) $brandId, 'id' => '0', 'name' => 'Rose Serum', 'price' => '1,850', 'sale_price' => '1900', 'currency' => 'NPR'], $ajax);
+$check(str_contains($html, 'flash--error') && str_contains($html, 'sale price should be lower'), 'a sale price above the price is refused');
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrf, 'action' => 'collab.product.save', 'brand_id' => (string) $brandId, 'id' => '0', 'name' => 'Rose Serum',
+    'summary' => 'A dewy serum.', 'details' => 'Two drops a day.', 'price' => '1,850', 'sale_price' => '1490', 'currency' => 'NPR', 'link' => 'https://glow.example.com/rose?ref=yuneesha',
+    'field_label' => ['Size', '', 'Made in'], 'field_value' => ['30 ml', 'ignored', 'Nepal'], 'images' => $photoUid, 'promoted' => '1', 'visible' => '1'], $ajax);
+$productId = preg_match('/#product-(\d+)/', $xUrl($headers), $m) ? (int) $m[1] : 0;
+$check($productId > 0 && str_contains($html, 'Rose Serum') && str_contains($html, 'Rs 1,490'), 'product saved with price, sale price and details');
+$http('POST', '/super-admin/', ['_csrf' => $csrf, 'action' => 'collab.product.save', 'brand_id' => (string) $brandId, 'id' => '0', 'name' => 'Hidden Balm', 'price' => '900', 'visible' => '0'], $ajax);
+[, , $html] = $http('GET', "/super-admin/?p=collabs&brand=$brandId&product=$productId");
+file_put_contents("$out/admin-collabs-product.html", $html);
+$check(str_contains($html, 'data-collab="product"') && str_contains($html, 'value="30 ml"') && str_contains($html, 'value="Nepal"') && !str_contains($html, 'ignored'), 'product editor shows the saved details (empty labels dropped)');
+foreach ($allMoods as $m2) {
+    [, , $page] = $http('GET', '/?mood=' . $m2);
+    $ok = str_contains($page, 'id="collabs"') && str_contains($page, 'href="#collabs"') && str_contains($page, 'data-yd-collab="glow-co"') && str_contains($page, 'data-yd-collab="glow-co/rose-serum"')
+        && str_contains($page, 'assets/js/collabs.js') && str_contains($page, 'assets/css/collabs.css') && !str_contains($page, 'Hidden Balm') && $clean($page);
+    $check($ok, "mood “{$m2}”: Collaborations section, menu link, company card and featured pick");
+    if ($m2 === 'blossom') {
+        $home = $page;
+    }
+    file_put_contents("$out/collabs-$m2.html", $page);
+}
+$check(str_contains($home, '&lt;b&gt;from Nepal&lt;/b&gt;') || str_contains($home, 'Clean skincare from Nepal'), 'company text is shown as text (no HTML from the dashboard)');
+$check(str_contains($home, '"go":"/go.php?b=' . $brandId . '"') && str_contains($home, '"go":"/go.php?p=' . $productId . '"') && !str_contains($home, 'glow.example.com/?ref='), 'the page links Visit/Buy through /go.php (referral links are not in the page)');
+[$s, $loc] = $go('b=' . $brandId, $browserUa);
+$check($s === 302 && $loc === 'https://glow.example.com/?ref=yuneesha' && $clicks('brands', $brandId) === 1, 'Visit opens the referral link and counts one click');
+[$s, $loc] = $go('b=' . $brandId, $browserUa);
+$check($s === 302 && $clicks('brands', $brandId) === 1, 'the same visitor within the hour is counted once');
+[$s, $loc] = $go('p=' . $productId, 'Mozilla/5.0 (compatible; Googlebot/2.1)');
+$check($s === 302 && $loc === 'https://glow.example.com/rose?ref=yuneesha' && $clicks('products', $productId) === 0, 'bots are sent on but not counted');
+[$s, $loc] = $go('p=' . $productId, $browserUa);
+$check($s === 302 && $clicks('products', $productId) === 1, 'Buy counts the product click');
+[$s, $loc] = $go('p=999999', $browserUa);
+[$s2, $loc2] = $go('b=' . $brandId . '&next=https://evil.example', $browserUa);
+$check($s === 302 && $loc === '/#collabs' && $loc2 === 'https://glow.example.com/?ref=yuneesha', 'unknown items go back to the section; only saved links are ever opened');
+[, , $robots] = $http('GET', '/robots.txt');
+$check(str_contains($robots, 'Disallow: /go.php'), 'robots.txt keeps crawlers off /go.php');
+[, , $html] = $http('GET', "/super-admin/?p=collabs&brand=$brandId");
+$check(preg_match('/<b>1<\/b> click/', $html) === 1 || str_contains($html, '1 click'), 'the dashboard shows the clicks');
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.clicks.reset', 'id' => (string) $brandId], $ajax);
+$check($clicks('brands', $brandId) === 0 && $clicks('products', $productId) === 0, '“Start from zero” resets the company’s and its products’ clicks');
+[, , $html] = $http('GET', '/super-admin/?p=collabs');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.flash', 'flash_enabled' => '1', 'flash_delay' => '3', 'flash_seconds' => '5', 'flash_autoplay' => '1', 'flash_frequency' => 'day', 'flash_max' => '4', 'flash_from' => '2020-01-01', 'flash_to' => '']);
+[, , $home] = $http('GET', '/');
+$check($s === 303 && str_contains($home, '"flash":{"force":false,"enabled":true,"delay":3,"seconds":5,"autoplay":true,"frequency":"day","max":4,"from":"2020-01-01","to":""}'), 'flash cards switched on with their timing');
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.flash', 'flash_enabled' => '1', 'flash_from' => '2030-01-02', 'flash_to' => '2030-01-01'], $ajax);
+$check(str_contains($html, 'flash--error') && str_contains($html, 'before the first day'), 'flash dates in the wrong order are refused');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.save', 'kicker' => 'Partners', 'title' => 'Brands I *love*', 'intro' => '', 'disclosure' => '']);
+[, , $home] = $http('GET', '/');
+$check($s === 303 && !str_contains($home, 'id="collabs"') && !str_contains($home, 'href="#collabs"') && str_contains($home, 'collabs.js') && str_contains($home, '"section":false'), 'section off: no section or menu link, but the flash cards still work');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.save', 'enabled' => '1', 'kicker' => 'Partners', 'title' => 'Brands I *love*', 'intro' => '', 'disclosure' => 'Referral links.']);
+[, , $home] = $http('GET', '/');
+$check(str_contains($home, 'id="collabs"') && str_contains($home, 'Brands I <em>love</em>') && str_contains($home, 'Referral links.') && str_contains($home, '"flash":{"force":false,"enabled":true'), 'section back on with new words; saving it keeps the flash settings');
+[, , $html] = $http('GET', "/super-admin/?p=collabs&brand=$brandId");
+$yesterday = date('Y-m-d', time() - 172800);
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.brand.save', 'id' => (string) $brandId, 'name' => 'Glow & Co', 'website' => 'https://glow.example.com/',
+    'link' => 'https://glow.example.com/?ref=yuneesha', 'visible' => '1', 'ends' => $yesterday]);
+[, , $home] = $http('GET', '/');
+[$s2, $loc] = $go('b=' . $brandId, $browserUa);
+$check(!str_contains($home, 'id="collabs"') && !str_contains($home, 'collabs.js') && $loc === '/#collabs', 'a campaign that has ended disappears by itself (and its link stops)');
+[, , $html] = $http('GET', "/super-admin/?p=collabs&brand=$brandId");
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.brand.save', 'id' => (string) $brandId, 'name' => 'Glow & Co', 'website' => 'https://glow.example.com/',
+    'link' => 'https://glow.example.com/?ref=yuneesha', 'visible' => '1', 'ends' => '']);
+[, , $home] = $http('GET', '/?flash=1');
+$check(str_contains($home, '"flash":{"force":true'), '?flash=1 shows the flash cards right away (dashboard preview)');
+[$s, $j] = $adminApi('collab.fetch', ['kind' => 'product', 'url' => $base . '/'], $csrf = $csrfOf($html));
+[$s2, $j2] = $adminApi('collab.fetch', ['kind' => 'brand', 'url' => 'http://localhost/'], $csrf);
+[$s3, $j3] = $adminApi('collab.fetch', ['kind' => 'brand', 'url' => 'http://10.0.0.8/'], $csrf);
+[$s4, $j4] = $adminApi('collab.fetch', ['kind' => 'brand', 'url' => 'file:///etc/passwd'], $csrf);
+$check($s === 422 && $s2 === 422 && $s3 === 422 && $s4 === 422 && str_contains((string) ($j2['error'] ?? ''), 'not on the public internet'), '“Fill in from a link” refuses private and local addresses');
+$fixture = '<!doctype html><html><head><title>Rose Serum – Glow Shop</title><meta property="og:site_name" content="Glow Shop"><meta name="theme-color" content="#B4587A">'
+    . '<meta property="og:image" content="/img/og.jpg"><link rel="apple-touch-icon" sizes="180x180" href="/icons/touch.png"><link rel="icon" href="/favicon.svg">'
+    . '<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"Glow Shop","logo":"https://cdn.example.com/logo.png"},'
+    . '{"@type":"Product","name":"Rose Serum","description":"A <b>dewy</b> serum &amp; more.","image":["../img/rose-1.jpg",{"url":"https://cdn.example.com/rose-2.jpg"}],'
+    . '"brand":{"@type":"Brand","name":"Glow"},"offers":{"@type":"Offer","price":"1490.00","priceCurrency":"NPR"}}]}</script></head><body></body></html>';
+$parser = sys_get_temp_dir() . '/yd-parse-' . getmypid() . '.php';
+file_put_contents($parser, '<?php define("YD", true); require ' . var_export("$docroot/app/bootstrap.php", true) . '; echo json_encode(Fetcher::parse(stream_get_contents(STDIN), "https://shop.example.com.np/p/rose"));');
+$pp = proc_open([PHP_BINARY, $parser], [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
+fwrite($pipes[0], $fixture);
+fclose($pipes[0]);
+$parsed = (array) json_decode((string) stream_get_contents($pipes[1]), true);
+proc_close($pp);
+@unlink($parser);
+$check(($parsed['name'] ?? '') === 'Rose Serum' && ($parsed['brand'] ?? '') === 'Glow' && ($parsed['price'] ?? null) == 1490 && ($parsed['currency'] ?? '') === 'NPR'
+    && ($parsed['images'] ?? []) === ['https://shop.example.com.np/img/rose-1.jpg', 'https://cdn.example.com/rose-2.jpg', 'https://shop.example.com.np/img/og.jpg']
+    && ($parsed['logo'] ?? '') === 'https://cdn.example.com/logo.png' && ($parsed['color'] ?? '') === '#b4587a' && ($parsed['description'] ?? '') === 'A dewy serum & more.', 'a product page is read: name, brand, price, currency, photos, logo and colour');
+[, , $backup] = $http('GET', '/super-admin/?p=system&export=1');
+$backup = (array) json_decode($backup, true);
+$check(($backup['collaborations'][0]['name'] ?? '') === 'Glow & Co' && ($backup['collaborations'][0]['products'][0]['name'] ?? '') === 'Rose Serum' && isset($backup['settings']['collabs']['flash']), 'the backup file lists the collaborations and keeps their settings');
+[, , $html] = $http('GET', "/super-admin/?p=collabs&brand=$brandId&product=$productId");
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.product.delete', 'brand' => (string) $brandId, 'id' => (string) $productId], $ajax);
+[, , $home] = $http('GET', '/');
+$check(!str_contains($home, 'Rose Serum') && str_contains($home, 'data-yd-collab="glow-co"'), 'removing a product takes it off the site');
+[, , $html] = $http('GET', "/super-admin/?p=collabs&brand=$brandId");
+[$s, $headers] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.brand.delete', 'id' => (string) $brandId]);
+[, , $home] = $http('GET', '/');
+$pdo = new PDO('sqlite:' . $db);
+$left = (int) $pdo->query('SELECT COUNT(*) FROM yd_products')->fetchColumn() + (int) $pdo->query("SELECT COUNT(*) FROM yd_collab_images WHERE owner <> ''")->fetchColumn();
+$pdo = null;
+$check($s === 303 && !str_contains($home, 'id="collabs"') && $left === 0, 'removing a company removes its products and images too');
 
 echo "Sign-in and password reset\n";
 [, , $html] = $http('GET', '/super-admin/?p=account');

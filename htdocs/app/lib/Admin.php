@@ -12,16 +12,45 @@ final class Admin
         'content'    => ['Words', 'text'],
         'photos'     => ['Photos', 'image'],
         'socials'    => ['Social links', 'link'],
+        'collabs'    => ['Collaborations', 'bag'],
         'design'     => ['Themes & look', 'palette'],
         'companion'  => ['Chatbot & API keys', 'talk'],
         'protection' => ['Photo protection', 'shield'],
         'seo'        => ['SEO & crawlers', 'globe'],
         'notes'      => ['Notes inbox', 'mail'],
+        'likes'      => ['Likes', 'heart'],
         'account'    => ['Account & 2FA', 'user'],
         'email'      => ['Email', 'send'],
         'app'        => ['App & offline', 'phone'],
         'system'     => ['System', 'gear'],
     ];
+
+    /** The menu in groups ('' = no heading). Every key of NAV appears exactly once. */
+    public const NAV_GROUPS = [
+        ''            => ['dashboard'],
+        'Your site'   => ['content', 'photos', 'socials', 'collabs'],
+        'Look & feel' => ['design', 'companion', 'protection'],
+        'Visitors'    => ['notes', 'likes'],
+        'Settings'    => ['seo', 'email', 'app', 'account', 'system'],
+    ];
+
+    /**
+     * A small drawing of a theme's layout in its current colours with its main photo — for the
+     * theme picker and the dashboard. Purely decorative (aria-hidden).
+     */
+    public static function themeThumb(array $site, string $id, string $class = ''): string
+    {
+        if (!Theme::exists($id)) {
+            return '';
+        }
+        $c = Theme::look($site, $id)['colors'];
+        $hero = Theme::slots($site, $id)['hero'] ?? null;
+        $src = is_array($hero) ? (string) strtok((string) ($hero['srcset'] ?? ''), ' ') : '';
+        $style = '--tb:' . $c['bg'] . ';--ts:' . $c['surface'] . ';--ti:' . $c['ink'] . ';--tm:' . $c['muted'] . ';--ta:' . $c['accent'] . ';--t2:' . $c['accent2'];
+        return '<span class="tthumb tthumb--' . e($id) . ($class !== '' ? ' ' . e($class) : '') . '" style="' . e($style) . '" aria-hidden="true">'
+            . ($src !== '' ? '<img src="' . e($src) . '" alt="" loading="lazy" decoding="async">' : '<b class="tthumb__ph"></b>')
+            . str_repeat('<i></i>', 6) . '</span>';
+    }
 
     /** Menu label — the chatbot entry carries the bot's current name. */
     public static function navLabel(string $key, array $site): string
@@ -110,7 +139,11 @@ final class Admin
     private static function aPhotoDelete(array $in): array
     {
         $id = (int) ($in['id'] ?? 0);
+        $uid = (string) (Photos::find($id)['uid'] ?? '');
         Photos::delete($id);
+        if ($uid !== '') {
+            Likes::forget($uid);
+        }
         Auth::audit('photo.delete', '#' . $id);
         return ['ok', 'Photo deleted.', 'photos'];
     }
@@ -161,6 +194,18 @@ final class Admin
         }
         Auth::audit('social.save', '#' . $id);
         return ['ok', 'Link saved.', 'socials'];
+    }
+
+    /** The email shown in the Contact panel (optional). */
+    private static function aContactSave(array $in): array
+    {
+        $raw = trim((string) ($in['email'] ?? ''));
+        $email = Auth::normalizeEmail($raw);
+        if ($raw !== '' && $email === '') {
+            return ['error', 'That email doesn’t look right.', 'socials'];
+        }
+        Store::set('contact', ['email' => $email]);
+        return ['ok', $email !== '' ? 'The Contact panel now shows ' . $email . '.' : 'No email in the Contact panel.', 'socials'];
     }
 
     private static function aSocialDelete(array $in): array
@@ -569,6 +614,186 @@ final class Admin
     }
 
     /* ------------------------------------------------------------------ notes */
+    /* ------------------------------------------------------------------ likes */
+    private static function aLikesSave(array $in): array
+    {
+        $photos = !empty($in['photos']);
+        $page = !empty($in['site']);
+        Store::set('likes', ['enabled' => $photos || $page, 'photos' => $photos, 'site' => $page, 'showCounts' => !empty($in['showCounts']), 'demo' => !empty($in['demo'])]);
+        Auth::audit('likes.save', ($photos ? 'photos ' : '') . ($page ? 'page ' : '') . (!empty($in['showCounts']) ? 'numbers' : 'no numbers'));
+        $msg = match (true) {
+            $photos && $page => 'Likes saved. 💗',
+            $photos => 'Saved — hearts show on photos only (no heart for the whole page).',
+            $page => 'Saved — only the heart for the whole page shows (none on photos).',
+            default => 'Likes are switched off — no hearts show on the site.',
+        };
+        return ['ok', $msg, 'likes'];
+    }
+
+    /** Set the shown counts; later likes from visitors add to them. */
+    private static function aLikesCounts(array $in): array
+    {
+        $site = Store::snapshot();
+        $changed = 0;
+        $counts = Likes::counts();
+        foreach ((array) ($in['n'] ?? []) as $k => $n) {
+            $k = (string) $k;
+            if (!Likes::known($k, $site) || !is_numeric($n)) {
+                continue;
+            }
+            $n = max(0, min(99999999, (int) $n));
+            if ($n !== (int) ($counts[$k] ?? 0)) {
+                Likes::set($k, $n);
+                $changed++;
+            }
+        }
+        Likes::rebuild();
+        if ($changed > 0) {
+            Auth::audit('likes.counts', $changed . ' changed');
+        }
+        return ['quiet', $changed > 0 ? 'Like counts saved (' . $changed . ' changed).' : 'Nothing changed.', 'likes'];
+    }
+
+    /* --------------------------------------------------------- collaborations */
+    /** The section on the site: on/off and its words. */
+    private static function aCollabsSave(array $in): array
+    {
+        $cur = (array) Store::get('collabs', []);
+        $cur['enabled'] = !empty($in['enabled']);
+        $cur['kicker'] = clean_text($in['kicker'] ?? '', 40);
+        $cur['title'] = clean_text($in['title'] ?? '', 90) ?: 'Collaborations';
+        $cur['intro'] = clean_text($in['intro'] ?? '', 300, true);
+        $cur['disclosure'] = clean_text($in['disclosure'] ?? '', 200);
+        Store::set('collabs', $cur);
+        Auth::audit('collabs.save', $cur['enabled'] ? 'on' : 'off');
+        return ['ok', $cur['enabled'] ? 'Collaborations section saved.' : 'The Collaborations section is hidden on the site.', 'collabs'];
+    }
+
+    /** Flash cards: the pop-up stories for promoted products and companies. */
+    private static function aCollabsFlash(array $in): array
+    {
+        $from = Collabs::date((string) ($in['flash_from'] ?? ''));
+        $to = Collabs::date((string) ($in['flash_to'] ?? ''));
+        if ($from !== '' && $to !== '' && $to < $from) {
+            return ['error', 'The flash cards’ last day is before the first day.', 'collabs#flash'];
+        }
+        $cur = (array) Store::get('collabs', []);
+        $cur['flash'] = [
+            'enabled' => !empty($in['flash_enabled']),
+            'delay' => max(0, min(120, (int) ($in['flash_delay'] ?? 6))),
+            'seconds' => max(2, min(30, (int) ($in['flash_seconds'] ?? 6))),
+            'autoplay' => !empty($in['flash_autoplay']),
+            'frequency' => in_array($in['flash_frequency'] ?? '', ['every', 'session', 'day', 'week'], true) ? (string) $in['flash_frequency'] : 'session',
+            'max' => max(1, min(12, (int) ($in['flash_max'] ?? 5))),
+            'from' => $from,
+            'to' => $to,
+        ];
+        Store::set('collabs', $cur);
+        Auth::audit('collabs.flash', $cur['flash']['enabled'] ? 'on' : 'off');
+        return ['ok', $cur['flash']['enabled'] ? 'Flash cards saved — they show on the site.' : 'Flash cards saved (switched off).', 'collabs#flash'];
+    }
+
+    private static function aCollabBrandSave(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        try {
+            $saved = Collabs::saveBrand($in, $id);
+        } catch (InvalidArgumentException $e) {
+            return ['error', $e->getMessage(), 'collabs&brand=' . ($id ?: 'new')];
+        }
+        Auth::audit($id ? 'collab.brand.save' : 'collab.brand.add', clean_text($in['name'] ?? '', 120));
+        return ['ok', $id ? 'Company saved.' : 'Company added — now add its products. ✨', 'collabs&brand=' . $saved . ($id ? '' : '#products')];
+    }
+
+    private static function aCollabBrandDelete(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        $brand = Collabs::brand($id);
+        if ($brand === null) {
+            return ['error', 'That company was not found.', 'collabs'];
+        }
+        Collabs::deleteBrand($id);
+        Auth::audit('collab.brand.delete', (string) $brand['name']);
+        return ['ok', '“' . $brand['name'] . '” and its products were removed.', 'collabs'];
+    }
+
+    private static function aCollabBrandFlip(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        $brand = Collabs::brand($id);
+        if ($brand === null) {
+            return ['error', 'That company was not found.', 'collabs'];
+        }
+        $field = ($in['field'] ?? '') === 'promoted' ? 'promoted' : 'visible';
+        $on = Collabs::flip('brands', $id, $field);
+        $msg = $field === 'visible' ? ($on ? '“' . $brand['name'] . '” shows on the site.' : '“' . $brand['name'] . '” is hidden.') : ($on ? '“' . $brand['name'] . '” is promoted (flash cards).' : '“' . $brand['name'] . '” is no longer promoted.');
+        return ['ok', $msg, ($in['back'] ?? '') === 'brand' ? 'collabs&brand=' . $id : 'collabs#brand-' . $id];
+    }
+
+    private static function aCollabBrandMove(array $in): array
+    {
+        Collabs::move('brands', (int) ($in['id'] ?? 0), ($in['dir'] ?? '') === 'up' ? 'up' : 'down');
+        return ['ok', 'Order saved.', 'collabs#brand-' . (int) ($in['id'] ?? 0)];
+    }
+
+    private static function aCollabClicksReset(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        if (Collabs::brand($id) === null) {
+            return ['error', 'That company was not found.', 'collabs'];
+        }
+        Db::update('brands', ['clicks' => 0], 'id = :id', ['id' => $id]);
+        Db::query('UPDATE {products} SET clicks = 0 WHERE brand_id = ?', [$id]);
+        Auth::audit('collab.clicks.reset', '#' . $id);
+        return ['ok', 'Click counts start again from zero.', 'collabs&brand=' . $id];
+    }
+
+    private static function aCollabProductSave(array $in): array
+    {
+        $brandId = (int) ($in['brand_id'] ?? 0);
+        $id = (int) ($in['id'] ?? 0);
+        try {
+            $saved = Collabs::saveProduct($in, $brandId, $id);
+        } catch (InvalidArgumentException $e) {
+            return ['error', $e->getMessage(), 'collabs&brand=' . $brandId . '&product=' . ($id ?: 'new')];
+        }
+        Auth::audit($id ? 'collab.product.save' : 'collab.product.add', clean_text($in['name'] ?? '', 160));
+        return ['ok', $id ? 'Product saved.' : 'Product added. 🛍️', 'collabs&brand=' . $brandId . '#product-' . $saved];
+    }
+
+    private static function aCollabProductDelete(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        $product = Collabs::product($id);
+        if ($product === null) {
+            return ['error', 'That product was not found.', 'collabs'];
+        }
+        Collabs::deleteProduct($id);
+        Auth::audit('collab.product.delete', (string) $product['name']);
+        return ['ok', '“' . $product['name'] . '” was removed.', 'collabs&brand=' . (int) $product['brand_id'] . '#products'];
+    }
+
+    private static function aCollabProductFlip(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        $product = Collabs::product($id);
+        if ($product === null) {
+            return ['error', 'That product was not found.', 'collabs'];
+        }
+        $field = ($in['field'] ?? '') === 'promoted' ? 'promoted' : 'visible';
+        $on = Collabs::flip('products', $id, $field);
+        $msg = $field === 'visible' ? ($on ? '“' . $product['name'] . '” shows on the site.' : '“' . $product['name'] . '” is hidden.') : ($on ? '“' . $product['name'] . '” is promoted (flash cards).' : '“' . $product['name'] . '” is no longer promoted.');
+        return ['ok', $msg, 'collabs&brand=' . (int) $product['brand_id'] . '#product-' . $id];
+    }
+
+    private static function aCollabProductMove(array $in): array
+    {
+        $id = (int) ($in['id'] ?? 0);
+        $product = Collabs::product($id);
+        Collabs::move('products', $id, ($in['dir'] ?? '') === 'up' ? 'up' : 'down');
+        return ['ok', 'Order saved.', 'collabs&brand=' . (int) ($product['brand_id'] ?? 0) . '#product-' . $id];
+    }
+
     private static function aNotesToggle(array $in): array
     {
         Store::set('notes', ['enabled' => !empty($in['enabled'])]);
@@ -876,7 +1101,7 @@ final class Admin
         if (!is_array($data) || ($data['format'] ?? '') !== 'yd-backup-1') {
             return ['error', 'That file is not a backup from this dashboard.', 'system'];
         }
-        $allowed = ['identity', 'content', 'slots', 'categories', 'seo', 'design', 'companion', 'protection', 'crawlers', 'securitytxt', 'notes', 'pwa'];
+        $allowed = ['identity', 'content', 'slots', 'categories', 'seo', 'design', 'companion', 'protection', 'crawlers', 'securitytxt', 'notes', 'pwa', 'likes', 'contact', 'collabs'];
         foreach ((array) ($data['settings'] ?? []) as $k => $v) {
             if (in_array($k, $allowed, true) && is_array($v)) {
                 Store::set($k, $v);
@@ -910,13 +1135,17 @@ final class Admin
             'settings' => $settings,
             'photos' => array_map(static fn ($p) => array_intersect_key($p, array_flip(['uid', 'title', 'caption', 'alt', 'meta', 'focal_x', 'focal_y', 'visible', 'featured'])) + ['tags' => json_decode((string) $p['tags'], true) ?: []], Photos::all()),
             'socials' => array_map(static fn ($s) => array_intersect_key($s, array_flip(['platform', 'label', 'handle', 'url', 'line', 'featured', 'visible'])), Socials::all()),
+            // For your records (images are not included; restoring a backup does not add these back).
+            'collaborations' => array_map(static fn ($b) => array_intersect_key($b, array_flip(['name', 'slug', 'tagline', 'about', 'website', 'link', 'label', 'code', 'code_note', 'clicks']))
+                + ['products' => array_map(static fn ($p) => array_intersect_key($p, array_flip(['name', 'slug', 'summary', 'details', 'price', 'sale_price', 'currency', 'link', 'code', 'clicks'])) + ['fields' => Collabs::fields($p['fields'])], Collabs::products((int) $b['id']))],
+                Collabs::brands()),
         ];
     }
 
     /** Health checks for the System page. */
     public static function health(): array
     {
-        $dirs = ['storage/cache', 'storage/keys', 'storage/originals', 'storage/tmp', 'media/uploads'];
+        $dirs = ['storage/cache', 'storage/keys', 'storage/originals', 'storage/tmp', 'media/uploads', 'media/collabs'];
         $writable = [];
         foreach ($dirs as $d) {
             ensure_dir(YD_ROOT . '/' . $d);
@@ -938,7 +1167,7 @@ final class Admin
                 'EXIF (auto-rotate)' => function_exists('exif_read_data'),
                 'Fileinfo (upload checks)' => class_exists('finfo'),
                 'Sodium (key encryption)' => function_exists('sodium_crypto_secretbox'),
-                'cURL (chatbot with a key)' => function_exists('curl_init'),
+                'cURL (chatbot key, “Fill in from a link”)' => function_exists('curl_init'),
                 'PDO MySQL' => extension_loaded('pdo_mysql'),
                 'mbstring' => extension_loaded('mbstring'),
             ],

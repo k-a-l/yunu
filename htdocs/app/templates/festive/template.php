@@ -1,5 +1,10 @@
 <?php
-/** Festive — bright & celebratory: marigold garlands, glowing diyos and rangoli colours. Expects $site, $tpl, $look, $preview. */
+/**
+ * Festive — a celebration. A marigold toran over a jharokha window with a turning rangoli,
+ * a night band where visitors light the lamps one by one (and light one for her — the site
+ * heart), a festival album in arched frames, rangoli cards, a lantern sky, invitation cards
+ * and a greeting card for wishes. Expects $site, $tpl, $look, $preview.
+ */
 defined('YD') || exit;
 
 $id = $site['identity'];
@@ -7,9 +12,11 @@ $c = $site['content'];
 $s = $site['slots'];
 $photos = $site['photos'];
 $socials = $site['socials'];
-$featured = array_values(array_filter($socials, static fn ($x) => $x['featured']))[0] ?? ($socials[0] ?? null);
+$notes = !empty($site['notes']['enabled']);
+$collabs = Collabs::has($site);
+$first = plain($id['firstName']);
+$deva = ['१', '२', '३', '४', '५', '६'];
 $styles = ['assets/themes/festive/style.css'];
-
 /* A rangoli mandala, drawn once per use as crisp SVG. */
 $mandala = static function (string $class): string {
     $o = '<svg class="fs-mandala ' . $class . '" viewBox="-200 -200 400 400" aria-hidden="true"><g class="fs-m-dots">';
@@ -51,91 +58,122 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <header class="fs-nav">
   <a class="fs-brand" href="#top" aria-label="<?= e(plain($id['displayName'])) ?> — back to top">
     <span class="fs-brand__mark"><?= Tpl::icon('diya') ?></span>
-    <span class="fs-brand__name"><?= e(plain($id['firstName'])) ?></span>
+    <span class="fs-brand__name"><?= e($first) ?></span>
   </a>
   <nav class="fs-links" id="fs-menu" aria-label="Primary">
+    <a href="#lamps">Light a lamp</a>
+    <a href="#album">Album</a>
     <a href="#about">About</a>
-    <a href="#moments">Moments</a>
-    <a href="#hello">Elsewhere</a>
-<?php if (!empty($site['notes']['enabled'])): ?>
-    <a href="#note">Leave a note</a>
+<?php if ($collabs): ?>
+    <a href="#collabs">Collabs</a>
+<?php endif; ?>
+<?php if ($notes): ?>
+    <a href="#note">Wishes</a>
 <?php endif; ?>
   </nav>
-  <?php if ($featured): ?><a class="yd-btn yd-btn--solid fs-nav__cta" <?= Tpl::ext($featured['url']) ?>><?= Tpl::icon($featured['platform']) ?><span>Follow</span></a><?php endif; ?>
-  <button class="fs-burger" type="button" data-yd-menu aria-controls="fs-menu" aria-expanded="false" aria-label="Menu"><?= Tpl::icon('menu') ?></button>
+  <div class="fs-nav__end">
+    <?= Tpl::contactButton('fs-contact') ?>
+    <button class="fs-burger" type="button" data-yd-menu aria-controls="fs-menu" aria-expanded="false" aria-label="Menu"><?= Tpl::icon('menu') ?></button>
+  </div>
 </header>
 
 <main id="main">
+  <!-- The jharokha window -->
   <section class="fs-hero" id="top">
-    <header class="fs-hero__head">
-      <p class="fs-eyebrow" data-reveal><?= Tpl::icon('diya') ?> <?= e(plain($c['hero']['eyebrow'])) ?></p>
-      <h1 class="fs-name" data-reveal><span><?= e(plain($id['firstName'])) ?></span> <span><?= e(plain($id['lastName'])) ?></span></h1>
-      <ul class="fs-roles" data-reveal>
+    <p class="fs-eyebrow" data-reveal><?= Tpl::icon('diya') ?> <?= e(plain($c['hero']['eyebrow'])) ?></p>
+    <h1 class="fs-name" data-reveal><?= e(plain($id['displayName'])) ?></h1>
+    <ul class="fs-roles" data-reveal>
 <?php foreach ((array) $id['roles'] as $role): ?>
-        <li><?= e(plain($role)) ?></li>
+      <li><?= e(plain($role)) ?></li>
 <?php endforeach; ?>
-      </ul>
-    </header>
-    <p class="fs-quote" data-reveal><?= e(plain($c['hero']['quoteA'])) ?> <em><?= e(plain($c['hero']['quoteB'])) ?></em></p>
-    <figure class="fs-hero__art">
+    </ul>
+    <figure class="fs-window" data-reveal>
       <?= $mandala('fs-mandala--hero') ?>
       <?= Tpl::photo($s['hero'], '(max-width: 1000px) 78vw, 400px', ['class' => 'frame fs-hero__photo', 'eager' => true]) ?>
       <?= $diyas(5, 'fs-diyas--hero') ?>
-      <figcaption class="fs-caption"><?= Tpl::icon('camera') ?> <?= e(plain($c['hero']['cover'])) ?></figcaption>
+      <figcaption class="fs-caption"><?= Tpl::icon('flower') ?> <?= e(plain($c['hero']['cover'])) ?></figcaption>
     </figure>
-    <div class="fs-hero__more" data-reveal>
-      <p class="fs-sub"><?= e(plain($c['hero']['sub'])) ?></p>
-      <div class="fs-actions">
-        <a class="yd-btn yd-btn--solid" href="#moments"><span><?= e(plain($c['hero']['ctaPrimary'])) ?></span><?= Tpl::icon('arrow') ?></a>
-<?php if (!empty($site['companion']['enabled'])): ?>
-        <button class="yd-btn fs-btn-soft" type="button" data-yd-talk><?= Tpl::icon('talk') ?><span>Talk to <?= e($site['companion']['name']) ?></span></button>
-<?php else: ?>
-        <a class="yd-btn fs-btn-soft" href="#hello"><span><?= e(plain($c['hero']['ctaSecondary'])) ?></span></a>
-<?php endif; ?>
-      </div>
+    <p class="fs-quote" data-reveal><?= e(plain($c['hero']['quoteA'])) ?> <em><?= e(plain($c['hero']['quoteB'])) ?></em></p>
+    <div class="fs-actions" data-reveal>
+      <a class="yd-btn yd-btn--solid" href="#lamps"><span>Light a lamp</span><?= Tpl::icon('diya') ?></a>
+      <a class="yd-btn fs-btn-soft" href="#album"><span><?= e(plain($c['hero']['ctaPrimary'])) ?></span><?= Tpl::icon('arrow') ?></a>
     </div>
   </section>
 
   <div class="fs-phrases" aria-hidden="true">
     <div class="fs-phrases__track">
 <?php for ($r = 0; $r < 2; $r++): foreach ((array) $c['phrases'] as $phrase): ?>
-      <span><?= e(plain($phrase)) ?></span><?= Tpl::icon('diya') ?>
+      <span><?= e(plain($phrase)) ?></span><?= Tpl::icon('flower') ?>
 <?php endforeach; endfor; ?>
     </div>
   </div>
 
+  <!-- Light the lamps -->
+  <section class="fs-night" id="lamps" aria-labelledby="fs-lamps-title">
+    <div class="fs-night__inner">
+      <p class="fs-eyebrow fs-eyebrow--light"><?= Tpl::icon('sparkle') ?> A little ritual</p>
+      <h2 class="fs-title fs-title--light" id="fs-lamps-title">Light the <em>lamps.</em></h2>
+      <p class="fs-lead fs-lead--light">Tap each lamp to light it — when every one is glowing, flowers fall. Then light one for <?= e($first) ?>: it counts as a heart for this page.</p>
+      <div class="fs-lamps" data-yd-diyas role="group" aria-label="Lamps to light">
+<?php for ($l = 1; $l <= 7; $l++): ?>
+        <button class="fs-lamp" type="button" data-diya aria-pressed="false" aria-label="Lamp <?= $l ?>"><span class="fs-diya"><i></i></span></button>
+<?php endfor; ?>
+      </div>
+      <p class="fs-lamps__out" data-diyas-out aria-live="polite">0 of 7 lamps lit</p>
+      <div class="fs-bigdiya"><?= Tpl::like($site, 'site', 'Light a diyo for ' . $first, 'yd-like--big fs-light', 'Light a diyo for ' . $first) ?></div>
+    </div>
+  </section>
+
+  <!-- Festival album -->
+  <section class="fs-section fs-album" id="album" aria-labelledby="fs-album-title">
+    <header class="fs-head">
+      <p class="fs-eyebrow" data-reveal><?= Tpl::icon('camera') ?> The festival album</p>
+      <h2 class="fs-title" id="fs-album-title" data-reveal><?= rich($c['gallery']['title']) ?></h2>
+      <p class="fs-lead" data-reveal><?= e(plain($c['gallery']['intro'])) ?></p>
+      <div class="yd-filters" data-yd-filters role="group" aria-label="Filter the album"></div>
+    </header>
+    <div class="fs-frames" data-yd-gallery>
+<?php foreach ($photos as $i => $p): ?>
+      <?= Tpl::shot($site, $p, $i, [
+          'class' => 'fs-framed fs-framed--' . ($i % 3),
+          'sizes' => '(max-width: 600px) 46vw, (max-width: 1000px) 30vw, 24vw',
+          'photoClass' => 'fs-framed__photo',
+          'like' => 'fs-like',
+          'inner' => '<span class="fs-framed__garland" aria-hidden="true"></span>',
+      ]) ?>
+<?php endforeach; ?>
+    </div>
+  </section>
+
+  <!-- About: two windows and rangoli tiles -->
   <section class="fs-section fs-about" id="about" aria-labelledby="fs-about-title">
-    <div class="fs-about__text">
-      <p class="fs-eyebrow" data-reveal><?= e(plain($c['about']['eyebrow'])) ?></p>
+    <div class="fs-about__art" data-reveal>
+      <?= Tpl::photo($s['aboutMain'], '(max-width: 900px) 70vw, 30vw', ['class' => 'fs-arch']) ?>
+      <?= $s['aboutSupport'] ? Tpl::photo($s['aboutSupport'], '140px', ['class' => 'fs-medallion', 'alt' => '']) : '' ?>
+    </div>
+    <div>
+      <p class="fs-eyebrow" data-reveal><?= Tpl::icon('flower') ?> <?= e(plain($c['about']['eyebrow'])) ?></p>
       <h2 class="fs-title" id="fs-about-title" data-reveal><?= rich($c['about']['title']) ?></h2>
       <p class="fs-lead" data-reveal><?= e(plain($c['about']['body'])) ?> <em><?= e(plain($c['about']['bodyEnd'])) ?></em></p>
-      <dl class="fs-facts" data-reveal-group>
+      <dl class="fs-tiles" data-reveal-group>
 <?php foreach ((array) $c['about']['facts'] as $f): ?>
         <div data-reveal><dt><?= e(plain($f['label'])) ?></dt><dd><?= e(plain($f['value'])) ?></dd></div>
 <?php endforeach; ?>
       </dl>
     </div>
-    <div class="fs-about__art" data-reveal>
-      <?= Tpl::photo($s['aboutMain'], '(max-width: 900px) 76vw, 36vw', ['class' => 'fs-arch']) ?>
-<?php if ($s['aboutSupport']): ?>
-      <?= Tpl::photo($s['aboutSupport'], '170px', ['class' => 'fs-medallion', 'alt' => '']) ?>
-<?php endif; ?>
-    </div>
   </section>
 
-  <section class="fs-section fs-craft" aria-labelledby="fs-craft-title">
-    <header class="fs-head" data-reveal>
-      <p class="fs-eyebrow"><?= e(plain($c['craft']['kicker'])) ?></p>
-      <h2 class="fs-title" id="fs-craft-title"><?= e(plain($c['craft']['titleA'])) ?> <em><?= e(plain($c['craft']['titleB'])) ?></em></h2>
-      <p class="fs-lead"><?= e(plain($c['craft']['intro'])) ?></p>
+  <section class="fs-section" aria-labelledby="fs-craft-title">
+    <header class="fs-head">
+      <p class="fs-eyebrow" data-reveal><?= Tpl::icon('sparkle') ?> <?= e(plain($c['craft']['kicker'])) ?></p>
+      <h2 class="fs-title" id="fs-craft-title" data-reveal><?= e(plain($c['craft']['titleA'])) ?> <em><?= e(plain($c['craft']['titleB'])) ?></em></h2>
+      <p class="fs-lead" data-reveal><?= e(plain($c['craft']['intro'])) ?></p>
     </header>
     <ol class="fs-cards" data-reveal-group>
-<?php foreach ((array) $c['craft']['items'] as $i => $item): $cp = $s['craft'][$i] ?? null; ?>
+<?php foreach ((array) $c['craft']['items'] as $i => $item): ?>
       <li class="fs-card" data-reveal>
-        <div class="fs-card__medal">
-          <?= $cp ? Tpl::photo($cp, '110px', ['class' => 'fs-card__photo', 'alt' => '']) : '<span class="fs-card__photo"></span>' ?>
-          <span class="fs-card__emoji" aria-hidden="true"><?= e($item['emoji'] ?? '✨') ?></span>
-        </div>
+        <span class="fs-card__num" aria-hidden="true"><?= $deva[$i] ?? $i + 1 ?></span>
+        <span class="fs-card__emoji" aria-hidden="true"><?= e($item['emoji'] ?? '✨') ?></span>
         <h3><?= e(plain($item['title'])) ?></h3>
         <p><?= e(plain($item['desc'])) ?></p>
       </li>
@@ -143,62 +181,47 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </ol>
   </section>
 
-  <section class="fs-section fs-gallery" id="moments" aria-labelledby="fs-gallery-title">
-    <header class="fs-head" data-reveal>
-      <p class="fs-eyebrow">Through every window</p>
-      <h2 class="fs-title" id="fs-gallery-title"><?= rich($c['gallery']['title']) ?></h2>
-      <p class="fs-lead"><?= e(plain($c['gallery']['intro'])) ?></p>
-      <div class="yd-filters" data-yd-filters role="group" aria-label="Filter photos"></div>
-    </header>
-    <div class="fs-windows" data-yd-gallery>
-<?php foreach ($photos as $i => $p): ?>
-      <figure class="fs-win yd-gitem" data-photo="<?= $i ?>" data-tags="<?= e(implode(' ', $p['tags'])) ?>" tabindex="0" role="button" aria-label="Open photo: <?= e($p['title']) ?>" data-reveal>
-        <?= Tpl::photo($p, '(max-width: 640px) 88vw, (max-width: 1000px) 44vw, 360px') ?>
-        <button class="fs-love" type="button" data-yd-love="<?= e($p['uid']) ?>" aria-pressed="false" aria-label="Love “<?= e($p['title']) ?>”"><?= Tpl::icon('heart') ?></button>
-        <figcaption><strong><?= e($p['title']) ?></strong><?php if ($p['meta'] !== ''): ?><small><?= e($p['meta']) ?></small><?php endif; ?></figcaption>
-      </figure>
-<?php endforeach; ?>
-    </div>
-  </section>
-
-  <section class="fs-story" aria-label="A little story">
+  <!-- Lantern sky -->
+  <section class="fs-sky" aria-label="A thought">
+    <div class="fs-lanterns" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <?= $mandala('fs-mandala--story') ?>
-    <div class="fs-story__inner">
-      <?= Tpl::photo($s['story'], '(max-width: 900px) 70vw, 360px', ['class' => 'frame fs-story__photo']) ?>
-      <blockquote class="fs-story__quote" data-reveal>
-        <p><?= e(plain($c['story']['lineA'])) ?><br><em><?= e(plain($c['story']['lineB'])) ?></em></p>
+    <div class="fs-sky__inner">
+      <?= Tpl::photo($s['story'], '(max-width: 900px) 72vw, 30vw', ['class' => 'frame fs-sky__photo']) ?>
+      <blockquote class="fs-sky__quote" data-reveal>
+        <p><?= e(plain($c['story']['lineA'])) ?> <em><?= e(plain($c['story']['lineB'])) ?></em></p>
         <footer><?= Tpl::icon('camera') ?> <?= e(plain($c['story']['caption'])) ?></footer>
       </blockquote>
     </div>
-    <?= $diyas(7, 'fs-diyas--story') ?>
+    <?= $diyas(9, 'fs-diyas--story') ?>
   </section>
 
-  <section class="fs-section fs-social" id="hello" aria-labelledby="fs-social-title">
-    <header class="fs-head" data-reveal>
-      <p class="fs-eyebrow">Stay in touch</p>
-      <h2 class="fs-title" id="fs-social-title"><?= rich($c['social']['title']) ?></h2>
-      <p class="fs-lead"><?= e(plain($c['social']['intro'])) ?></p>
+  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'festive']); ?>
+
+  <!-- Invitation cards -->
+  <section class="fs-section fs-invites" id="hello" aria-labelledby="fs-hello-title">
+    <header class="fs-head">
+      <p class="fs-eyebrow" data-reveal><?= Tpl::icon('heart') ?> You’re invited</p>
+      <h2 class="fs-title" id="fs-hello-title" data-reveal><?= rich($c['social']['title']) ?></h2>
+      <p class="fs-lead" data-reveal><?= e(plain($c['social']['intro'])) ?></p>
     </header>
-    <ul class="fs-greetings" data-reveal-group>
-<?php foreach ($socials as $soc): ?>
-      <li class="fs-greet<?= $soc['featured'] ? ' is-featured' : '' ?>" data-reveal>
-        <div class="fs-greet__band"><span class="fs-greet__icon"><?= Tpl::icon($soc['platform']) ?></span></div>
-        <a class="fs-greet__link" <?= Tpl::ext($soc['url']) ?>><strong><?= e($soc['label']) ?></strong><span><?= e($soc['handle']) ?></span></a>
-        <?php if ($soc['line'] !== ''): ?><p class="fs-greet__line"><?= e($soc['line']) ?></p><?php endif; ?>
-        <div class="yd-qr fs-greet__qr" data-yd-qr="<?= e($soc['url']) ?>" data-label="QR code for <?= e($soc['label']) ?>"></div>
-        <div class="yd-qrtools">
-          <button class="yd-mini" type="button" data-yd-copy="<?= e($soc['url']) ?>"><?= Tpl::icon('copy') ?> Copy</button>
-          <button class="yd-mini" type="button" data-yd-qr-download="<?= e($soc['url']) ?>" data-name="<?= e($soc['label']) ?>"><?= Tpl::icon('download') ?> Save QR</button>
-        </div>
+    <ul class="fs-invitecards" data-reveal-group>
+<?php foreach ($socials as $i => $soc): ?>
+      <li class="fs-invite fs-invite--<?= $i % 3 ?><?= $soc['featured'] ? ' is-featured' : '' ?>" data-reveal>
+        <p class="fs-invite__top"><?= Tpl::icon($soc['platform']) ?> <?= e($soc['label']) ?></p>
+        <a class="fs-invite__handle" <?= Tpl::ext($soc['url']) ?>><?= e($soc['handle']) ?></a>
+        <?php if ($soc['line'] !== ''): ?><p class="fs-invite__line"><?= e($soc['line']) ?></p><?php endif; ?>
+        <?= Tpl::qr($soc, 'fs-invite__qr') ?>
       </li>
 <?php endforeach; ?>
     </ul>
   </section>
 
-<?php if (!empty($site['notes']['enabled'])): ?>
-  <section class="fs-section fs-note" id="note" aria-labelledby="fs-note-title">
-    <div class="fs-invite" data-reveal>
-      <h2 class="fs-title" id="fs-note-title"><?= rich($c['note']['title']) ?></h2>
+<?php if ($notes): ?>
+  <section class="fs-section fs-wishes" id="note" aria-labelledby="note-title">
+    <div class="fs-greeting" data-reveal>
+      <?= $mandala('fs-mandala--card') ?>
+      <p class="fs-eyebrow"><?= Tpl::icon('note') ?> Send your wishes</p>
+      <h2 class="fs-title" id="note-title"><?= rich($c['note']['title']) ?></h2>
       <p class="fs-lead"><?= e(plain($c['note']['intro'])) ?></p>
       <?php Tpl::partial('note', ['site' => $site, 'variant' => 'festive']); ?>
     </div>
@@ -206,20 +229,21 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <?php endif; ?>
 </main>
 
-<footer class="fs-footer">
+<footer class="fs-foot">
   <?= $toran('fs-toran-foot', 'fs-toran--foot') ?>
-  <div class="fs-footer__body">
+  <div class="fs-foot__inner">
     <p class="fs-eyebrow"><?= e(plain($c['footer']['kicker'])) ?></p>
-    <h2 class="fs-footer__thanks"><?= rich($c['footer']['thanks']) ?></h2>
-    <p class="fs-footer__name"><?= e(plain($id['displayName'])) ?> — <?= e(plain($id['tagline'])) ?></p>
-    <ul class="fs-footer__social">
+    <h2 class="fs-foot__thanks"><?= rich($c['footer']['thanks']) ?></h2>
+    <?= $diyas(3, 'fs-diyas--foot') ?>
+    <ul class="fs-foot__social">
 <?php foreach ($socials as $soc): ?>
       <li><a <?= Tpl::ext($soc['url']) ?> aria-label="<?= e($soc['label']) ?>"><?= Tpl::icon($soc['platform']) ?></a></li>
 <?php endforeach; ?>
     </ul>
-    <p class="fs-footer__fine">© <span data-year><?= date('Y') ?></span> <?= e(plain($id['displayName'])) ?>. All rights reserved. <a href="#top">Back to top ↑</a></p>
+    <p class="fs-foot__fine">© <span data-year><?= date('Y') ?></span> <?= e(plain($id['displayName'])) ?> · <?= e(plain($id['tagline'])) ?> · <a href="#top">Back to top ↑</a></p>
   </div>
 </footer>
+
 <?php Tpl::partial('end', ['site' => $site]); ?>
 </body>
 </html>

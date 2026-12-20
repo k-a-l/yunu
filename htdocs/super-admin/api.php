@@ -1,7 +1,8 @@
 <?php
 /**
  * Dashboard JSON endpoints: photo uploads (one file per request, so big batches never hit
- * time limits), reordering, size rebuilds, the live design preview and API-key tests.
+ * time limits), reordering, size rebuilds, the live design preview, API-key tests, and for
+ * Collaborations: image uploads and reading a company or product from a link.
  * Signed-in admins only; every call needs the X-CSRF-Token header.
  */
 define('YD', true);
@@ -54,6 +55,36 @@ try {
             $_SESSION['design_draft'][$tpl] = Admin::lookFromInput($in);
             Http::json(['ok' => true]);
 
+        case 'collab.image':
+            // One image for a company (logo / cover) or a product, shrunk in the browser first.
+            if (function_exists('set_time_limit')) { @set_time_limit(60); }
+            $file = $_FILES['image'] ?? [];
+            if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                Http::json(['ok' => false, 'error' => 'The image didn’t arrive — please try again.'], 422);
+            }
+            $tmpDir = YD_STORAGE . '/tmp';
+            ensure_dir($tmpDir);
+            $tmp = $tmpDir . '/' . random_id(16) . '.upload';
+            if (!@move_uploaded_file((string) $file['tmp_name'], $tmp)) {
+                Http::json(['ok' => false, 'error' => 'The server could not store the upload (storage/tmp is not writable).'], 422);
+            }
+            try {
+                $img = Collabs::storeImage($tmp, (string) ($in['role'] ?? 'image'));
+            } finally {
+                @unlink($tmp);
+            }
+            Http::json(['ok' => true, 'image' => $img]);
+
+        case 'collab.fetch':
+            // Read a company or product page from a link and prepare the form.
+            if (function_exists('set_time_limit')) { @set_time_limit(90); }
+            if (!RateLimit::hit('collab-fetch:' . Http::ipHash(), 30, 600)) {
+                Http::json(['ok' => false, 'error' => 'That’s a lot of links at once — wait a few minutes and try again.'], 429);
+            }
+            $found = Collabs::fromLink((string) ($in['url'] ?? ''), ($in['kind'] ?? '') === 'brand' ? 'brand' : 'product');
+            Auth::audit('collab.fetch', Collabs::host((string) $found['url']));
+            Http::json(['ok' => true] + $found);
+
         case 'companion.test':
             $row = Db::one('SELECT * FROM {api_keys} WHERE id = ?', [(int) ($in['id'] ?? 0)]);
             if ($row === null) {
@@ -71,5 +102,5 @@ try {
     }
 } catch (Throwable $e) {
     yd_log('warning', 'admin api ' . $action . ': ' . $e->getMessage());
-    Http::json(['ok' => false, 'error' => $e instanceof RuntimeException ? $e->getMessage() : 'Something went wrong.'], 422);
+    Http::json(['ok' => false, 'error' => $e instanceof RuntimeException || $e instanceof InvalidArgumentException ? $e->getMessage() : 'Something went wrong.'], 422);
 }

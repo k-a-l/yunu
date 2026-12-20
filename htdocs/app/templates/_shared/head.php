@@ -14,6 +14,8 @@ $protect = $site['protection'];
 $protectFlags = implode(' ', array_keys(array_filter(array_intersect_key($protect, array_flip(['rightClick', 'drag', 'longPress', 'keyboard', 'print', 'shield'])))));
 $styles = $styles ?? [];
 $scripts = $scripts ?? [];
+// Collaborations (section, details view, flash cards): only loaded when there is something to show.
+$collabsOn = Collabs::client($site, $preview, isset($_GET['flash'])) !== null;
 ?><!DOCTYPE html>
 <html lang="en" class="no-js" data-template="<?= e($tpl) ?>" data-frame="<?= e($look['frame']) ?>" data-motion="<?= e($look['motion']) ?>" data-protect="<?= e($protectFlags) ?>"<?= $preview ? ' data-preview' : '' ?>>
 <head>
@@ -62,12 +64,18 @@ $scripts = $scripts ?? [];
 <?php endif; ?>
   <style id="yd-theme"><?= Theme::css($look, $preview) ?></style>
   <link rel="stylesheet" href="<?= asset('assets/css/base.css') ?>">
+<?php if ($collabsOn): ?>
+  <link rel="stylesheet" href="<?= asset('assets/css/collabs.css') ?>">
+<?php endif; ?>
 <?php foreach ($styles as $css): ?>
   <link rel="stylesheet" href="<?= asset($css) ?>">
 <?php endforeach; ?>
   <script type="application/ld+json"><?= Tpl::jsonLd($site) ?></script>
   <script type="application/json" id="yd-data"><?= json_for_html(Tpl::clientData($site, $tpl, $look, $preview)) ?></script>
   <script type="module" src="<?= asset('assets/js/site.js') ?>"></script>
+<?php if ($collabsOn): ?>
+  <script type="module" src="<?= asset('assets/js/collabs.js') ?>"></script>
+<?php endif; ?>
 <?php foreach ($scripts as $js): ?>
   <script type="module" src="<?= asset($js) ?>"></script>
 <?php endforeach; ?>
