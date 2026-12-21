@@ -13,6 +13,10 @@ $photos = $site['photos'];
 $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
+// The menu follows the page order; the Collaborations section sits where the dashboard puts it.
+$nav = Collabs::arrange($site, ['notes-field', 'herbarium', 'collabs', 'wild', $notes ? 'note' : null], 'herbarium');
+$navLabels = ['notes-field' => 'Field notes', 'herbarium' => 'Herbarium', 'collabs' => 'Collabs', 'wild' => 'In the wild', 'note' => 'Leave a note'];
+$cargs = ['variant' => 'natural'];
 $catLabel = [];
 foreach ((array) $site['categories'] as $cat) {
     $catLabel[$cat['id']] = $cat['label'];
@@ -35,15 +39,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <header class="nt-nav">
   <a class="nt-brand" href="#top"><?= Tpl::icon('leaf') ?><span><?= e(plain($id['firstName'])) ?></span></a>
   <nav class="nt-links" id="nt-menu" aria-label="Primary">
-    <a href="#notes-field">Field notes</a>
-    <a href="#herbarium">Herbarium</a>
-<?php if ($collabs): ?>
-    <a href="#collabs">Collabs</a>
-<?php endif; ?>
-    <a href="#wild">In the wild</a>
-<?php if ($notes): ?>
-    <a href="#note">Leave a note</a>
-<?php endif; ?>
+<?php foreach ($nav as $k): ?>
+    <a href="#<?= $k ?>"><?= e($navLabels[$k]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="nt-nav__end">
     <?= Tpl::like($site, 'site', 'Love this page', 'nt-love') ?>
@@ -53,6 +51,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <section class="nt-hero" id="top">
     <div class="nt-hero__text">
       <p class="nt-eyebrow" data-reveal><?= Tpl::icon('leaf') ?> <?= e(plain($c['hero']['eyebrow'])) ?></p>
@@ -72,6 +72,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
       <figcaption class="nt-hero__cap"><?= e(plain($c['hero']['cover'])) ?></figcaption>
     </figure>
   </section>
+
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
 
   <!-- Field notes -->
   <section class="nt-section nt-field" id="notes-field" aria-labelledby="nt-field-title">
@@ -138,6 +140,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
+
   <!-- A clearing -->
   <section class="nt-clearing" aria-label="A quiet thought">
     <div class="nt-clearing__inner">
@@ -149,7 +153,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'natural']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <!-- In the wild -->
   <section class="nt-section nt-wild" id="wild" aria-labelledby="nt-wild-title">

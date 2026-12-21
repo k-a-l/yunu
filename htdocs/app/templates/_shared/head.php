@@ -15,7 +15,7 @@ $protectFlags = implode(' ', array_keys(array_filter(array_intersect_key($protec
 $styles = $styles ?? [];
 $scripts = $scripts ?? [];
 // Collaborations (section, details view, flash cards): only loaded when there is something to show.
-$collabsOn = Collabs::client($site, $preview, isset($_GET['flash'])) !== null;
+$collabsOn = Collabs::client($site, $preview, Collabs::forced()) !== null;
 ?><!DOCTYPE html>
 <html lang="en" class="no-js" data-template="<?= e($tpl) ?>" data-frame="<?= e($look['frame']) ?>" data-motion="<?= e($look['motion']) ?>" data-protect="<?= e($protectFlags) ?>"<?= $preview ? ' data-preview' : '' ?>>
 <head>

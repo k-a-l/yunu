@@ -13,6 +13,10 @@ $photos = $site['photos'];
 $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
+// The tabs follow the page order; the Collaborations section sits where the dashboard puts it.
+$nav = Collabs::arrange($site, ['me', 'things', 'memories', 'collabs', $notes ? 'note' : null], 'memories');
+$navTabs = ['me' => ['a', 'me'], 'things' => ['b', 'my things'], 'memories' => ['c', 'memories'], 'collabs' => ['b', 'collabs'], 'note' => ['d', 'letters']];
+$cargs = ['variant' => 'diary'];
 $tilt = static fn (int $i): string => ['-3deg', '2.2deg', '-1.4deg', '3deg', '-2.4deg', '1.4deg', '-0.8deg', '2.6deg'][$i % 8];
 $pin = static fn (int $i): string => ['#e0566f', '#f2b630', '#4f97c4', '#6fae7c'][$i % 4];
 $noteColors = ['#fff3a8', '#ffd5e1', '#cfe9ff'];
@@ -33,15 +37,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <header class="dy-top">
   <a class="dy-logo" href="#top"><?= e(plain($id['firstName'])) ?><span>’s diary</span></a>
   <nav class="dy-tabs" id="dy-menu" aria-label="Pages">
-    <a class="dy-tab dy-tab--a" href="#me">me</a>
-    <a class="dy-tab dy-tab--b" href="#things">my things</a>
-    <a class="dy-tab dy-tab--c" href="#memories">memories</a>
-<?php if ($collabs): ?>
-    <a class="dy-tab dy-tab--b" href="#collabs">collabs</a>
-<?php endif; ?>
-<?php if ($notes): ?>
-    <a class="dy-tab dy-tab--d" href="#note">letters</a>
-<?php endif; ?>
+<?php foreach ($nav as $k): ?>
+    <a class="dy-tab dy-tab--<?= $navTabs[$k][0] ?>" href="#<?= $k ?>"><?= e($navTabs[$k][1]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="dy-top__end">
     <?= Tpl::like($site, 'site', 'Leave a heart on this diary', 'dy-heart') ?>
@@ -51,6 +49,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <!-- The cover spread -->
   <section class="dy-spread" id="top">
     <div class="dy-page dy-page--lined dy-spread__left">
@@ -87,6 +87,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
       <div class="dy-sticker" data-reveal><?= Tpl::like($site, 'site', 'Leave a heart on this diary', 'dy-sticker__btn', 'leave a heart') ?></div>
     </div>
   </section>
+
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
 
   <!-- All about me -->
   <section class="dy-sheet dy-page dy-page--lined dy-about" id="me" aria-labelledby="dy-me-title">
@@ -149,6 +151,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
+
   <!-- A torn page -->
   <section class="dy-torn" aria-label="A little thought">
     <div class="dy-torn__paper" data-reveal>
@@ -160,7 +164,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'diary']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <!-- Find me: ticket stubs -->
   <section class="dy-sheet dy-tickets" id="hello" aria-labelledby="dy-hello-title">

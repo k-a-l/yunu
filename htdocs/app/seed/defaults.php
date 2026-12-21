@@ -174,15 +174,21 @@ return [
             'title'      => 'Brands I’ve *worked with*',
             'intro'      => 'Companies I’ve collaborated with and the products I share. Tap one to see everything.',
             'disclosure' => 'Some links are referral links from the brands.',
+            'place'      => 'end',        // top | hero | gallery | end (Collabs::PLACES)
+            'products'   => 'featured',   // featured | all | none: products listed under the companies
+            'picksTitle' => '',           // heading over those products ('' = Featured picks / Products)
+            // Pop-ups for promoted (★) companies and products (everything visible while nothing
+            // is promoted), in three designs that can each be switched on. mode: timed (moves on
+            // by itself every `seconds`, with Skip) | stay (no timer, closed with ×); show: all |
+            // brands (partnership tiles) | products; frequency: every | session | day | week;
+            // delay in seconds after the page opens (0 = right away).
             'flash' => [
-                'enabled'   => false,
-                'delay'     => 6,        // seconds after the page opens
-                'seconds'   => 6,        // per card
-                'autoplay'  => true,     // move on by itself (Skip always works)
-                'frequency' => 'session', // every | session | day | week
-                'max'       => 5,
-                'from'      => '',       // Y-m-d, optional
-                'to'        => '',
+                'from'    => '',          // Y-m-d, optional, for all designs
+                'to'      => '',
+                'max'     => 5,           // items at most
+                'stories' => ['enabled' => false, 'mode' => 'timed', 'seconds' => 6, 'delay' => 1, 'frequency' => 'session', 'show' => 'all'],
+                'popup'   => ['enabled' => false, 'mode' => 'stay', 'seconds' => 8, 'delay' => 1, 'frequency' => 'session', 'show' => 'all'],
+                'tile'    => ['enabled' => false, 'mode' => 'timed', 'seconds' => 7, 'delay' => 2, 'frequency' => 'session', 'show' => 'brands', 'side' => 'left'],
             ],
         ],
 

@@ -15,6 +15,12 @@ $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
 $hours = ['Sunlight', 'Glow', 'Afterglow', 'Twilight'];
+// The menu follows the page order; the Collaborations section sits where the dashboard puts it,
+// with the hour of the evening that fits its place.
+$nav = Collabs::arrange($site, ['afternoon', 'golden', 'dusk', 'collabs', 'night'], 'golden');
+$navLabels = ['afternoon' => 'Afternoon', 'golden' => 'Golden hour', 'dusk' => 'Dusk', 'collabs' => 'Collabs', 'night' => 'Night'];
+$hourAt = ['top' => 'Midday', 'hero' => 'Midday', 'gallery' => 'Late light', 'end' => 'Twilight'][Collabs::place($site)];
+$cargs = ['variant' => 'golden', 'lead' => '<p class="gh-hour" data-reveal><span>' . $hourAt . '</span> {kicker}</p>'];
 $styles = ['assets/themes/golden/style.css'];
 Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['heroSizes' => '(max-width: 860px) 80vw, 38vw']);
 ?>
@@ -26,13 +32,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <header class="gh-nav">
   <a class="gh-brand" href="#top"><span class="gh-brand__sun" aria-hidden="true"></span><?= e(plain($id['firstName'])) ?></a>
   <nav class="gh-links" id="gh-menu" aria-label="The evening">
-    <a href="#afternoon">Afternoon</a>
-    <a href="#golden">Golden hour</a>
-    <a href="#dusk">Dusk</a>
-<?php if ($collabs): ?>
-    <a href="#collabs">Collabs</a>
-<?php endif; ?>
-    <a href="#night">Night</a>
+<?php foreach ($nav as $k): ?>
+    <a href="#<?= $k ?>"><?= e($navLabels[$k]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="gh-nav__end">
     <?= Tpl::like($site, 'site', 'Love this page', 'gh-love') ?>
@@ -42,6 +44,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <section class="gh-hero" id="top">
     <p class="gh-time" data-reveal>Golden hour · <?= e(plain($c['hero']['cover'])) ?></p>
     <h1 class="gh-name" data-reveal><span><?= e(plain($id['firstName'])) ?></span> <em><?= e(plain($id['lastName'])) ?></em></h1>
@@ -56,6 +60,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
     <svg class="gh-hills" viewBox="0 0 1440 220" preserveAspectRatio="none" aria-hidden="true"><path d="M0 150c140-60 260-80 420-40s240 70 420 20 330-110 600-40v130H0Z"/><path class="gh-hills__front" d="M0 190c180-40 320-40 520-6s380 30 560-6 260-30 360-10v52H0Z"/></svg>
   </section>
+
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
 
   <!-- Afternoon -->
   <section class="gh-section gh-afternoon" id="afternoon" aria-labelledby="gh-a-title">
@@ -108,6 +114,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
+
   <!-- Dusk -->
   <section class="gh-section gh-dusk" id="dusk" aria-labelledby="gh-d-title">
     <p class="gh-hour" data-reveal><span>Dusk</span> <?= e(plain($c['craft']['kicker'])) ?></p>
@@ -125,7 +133,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </ol>
   </section>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'golden', 'lead' => '<p class="gh-hour" data-reveal><span>Twilight</span> {kicker}</p>']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <!-- Night -->
   <section class="gh-section gh-night" id="night" aria-labelledby="gh-n-title">

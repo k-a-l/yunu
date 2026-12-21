@@ -142,7 +142,7 @@ final class Tpl
                 'name' => app_names($site)[1],
             ],
             'likes' => Likes::settings($site)['enabled'] ? Likes::settings($site) + ['n' => Likes::counts(), 'endpoint' => '/api/like.php'] : null,
-            'collabs' => Collabs::client($site, $preview, isset($_GET['flash'])),
+            'collabs' => Collabs::client($site, $preview, Collabs::forced()),
             'notes' => !empty($site['notes']['enabled']) ? [
                 'endpoint' => '/api/note.php',
                 'thanks' => plain($site['content']['note']['thanks'] ?? 'Thank you!'),
@@ -160,6 +160,19 @@ final class Tpl
     {
         extract($vars, EXTR_SKIP);
         include YD_APP . '/templates/_shared/' . $name . '.php';
+    }
+
+    /**
+     * The Collaborations section at one of its places. Every theme calls this at 'top' (before
+     * the home screen), 'hero' (right after it), 'gallery' (after the photos) and 'end' (its own
+     * spot); it shows only where the dashboard puts it. $args go to the partial (variant, lead…).
+     */
+    public static function collabs(array $site, string $slot, array $args = []): void
+    {
+        if (Collabs::place($site) !== $slot || !Collabs::has($site)) {
+            return;
+        }
+        self::partial('collabs', ['site' => $site, 'slot' => $slot] + $args);
     }
 
     /** schema.org Person for search engines. */

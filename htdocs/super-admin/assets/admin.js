@@ -807,6 +807,18 @@ function initCollabs(root) {
     });
   });
 
+  // Pop-ups (flash): a design that is off looks quiet; typing seconds picks "Moves on by itself".
+  $$('[data-fdesign]', root).forEach((box) => {
+    const on = $('input[type="checkbox"][name$="_enabled"]', box);
+    const sync = () => box.classList.toggle('is-off', !on.checked);
+    on?.addEventListener('change', sync);
+    $('.fsecs input', box)?.addEventListener('input', () => {
+      const timed = $('input[type="radio"][value="timed"]', box);
+      if (timed && !timed.checked) { timed.checked = true; touch(timed); }
+    });
+    if (on) sync();
+  });
+
   // Fill in from a link: the server reads the page, the form fills itself.
   $$('[data-collab-fetch]', root).forEach((box) => {
     const kind = box.dataset.collabFetch;

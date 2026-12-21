@@ -14,7 +14,11 @@ $photos = $site['photos'];
 $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
-$no = static fn (int $n): string => sprintf('%02d', $n + ($collabs ? 1 : 0)); // section numbers after Partners
+// Contents and section numbers follow the page order; Partners sits where the dashboard puts it.
+$nav = Collabs::arrange($site, ['interview', 'portfolio', 'features', 'collabs', 'classifieds', $notes ? 'note' : null], 'portfolio');
+$navLabels = ['interview' => 'The interview', 'portfolio' => 'Portfolio', 'features' => 'Features', 'collabs' => 'Partners', 'classifieds' => 'Find her', 'note' => 'Letters'];
+$no = static fn (string $k): string => sprintf('%02d', (int) array_search($k, $nav, true) + 1);
+$cargs = ['variant' => 'editorial', 'lead' => '<header class="ed-folio" data-reveal><b>' . ($collabs ? $no('collabs') : '') . '</b><span>Partners</span><span>{kicker}</span></header>'];
 $first = plain($id['firstName']);
 $sizes = ['ed-fig--xl', 'ed-fig--m', 'ed-fig--m', 'ed-fig--tall', 'ed-fig--s', 'ed-fig--s', 'ed-fig--wide', 'ed-fig--m'];
 $styles = ['assets/themes/editorial/style.css'];
@@ -28,16 +32,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
   <span class="ed-bar__progress" aria-hidden="true"></span>
   <a class="ed-bar__brand" href="#top"><?= e($first) ?></a>
   <nav class="ed-bar__toc" id="ed-menu" aria-label="Contents" data-yd-toc>
-    <a href="#interview"><b>01</b> The interview</a>
-    <a href="#portfolio"><b>02</b> Portfolio</a>
-    <a href="#features"><b>03</b> Features</a>
-<?php if ($collabs): ?>
-    <a href="#collabs"><b>04</b> Partners</a>
-<?php endif; ?>
-    <a href="#classifieds"><b><?= $no(4) ?></b> Find her</a>
-<?php if ($notes): ?>
-    <a href="#note"><b><?= $no(5) ?></b> Letters</a>
-<?php endif; ?>
+<?php foreach ($nav as $k): ?>
+    <a href="#<?= $k ?>"><b><?= $no($k) ?></b> <?= e($navLabels[$k]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="ed-bar__end">
     <?= Tpl::like($site, 'site', 'Like this issue', 'ed-like') ?>
@@ -47,6 +44,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <!-- The cover -->
   <section class="ed-cover" id="top">
     <?= Tpl::photo($s['hero'], '100vw', ['class' => 'ed-cover__photo', 'eager' => true]) ?>
@@ -64,9 +63,11 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     <p class="ed-cover__cap"><?= e(plain($c['hero']['cover'])) ?></p>
   </section>
 
-  <!-- 01 The interview -->
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
+
+  <!-- The interview -->
   <section class="ed-spread" id="interview" aria-labelledby="ed-int-title">
-    <header class="ed-folio" data-reveal><b>01</b><span>The interview</span><span><?= e(plain($id['displayName'])) ?></span></header>
+    <header class="ed-folio" data-reveal><b><?= $no('interview') ?></b><span>The interview</span><span><?= e(plain($id['displayName'])) ?></span></header>
     <div class="ed-spread__grid">
       <article class="ed-article">
         <p class="ed-kicker" data-reveal><?= e(plain($c['about']['eyebrow'])) ?></p>
@@ -101,9 +102,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
-  <!-- 02 Portfolio -->
+  <!-- Portfolio -->
   <section class="ed-portfolio" id="portfolio" aria-labelledby="ed-port-title">
-    <header class="ed-folio" data-reveal><b>02</b><span>Portfolio</span><span><?= count($photos) ?> photographs</span></header>
+    <header class="ed-folio" data-reveal><b><?= $no('portfolio') ?></b><span>Portfolio</span><span><?= count($photos) ?> photographs</span></header>
     <div class="ed-portfolio__head">
       <h2 class="ed-headline" id="ed-port-title" data-reveal><?= rich($c['gallery']['title']) ?></h2>
       <div>
@@ -123,6 +124,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
+
   <!-- A pull-quote page -->
   <section class="ed-quotepage" aria-label="A thought">
     <?= Tpl::photo($s['story'], '(max-width: 900px) 100vw, 50vw', ['class' => 'ed-quotepage__photo']) ?>
@@ -132,9 +135,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </blockquote>
   </section>
 
-  <!-- 03 Features -->
+  <!-- Features -->
   <section class="ed-features" id="features" aria-labelledby="ed-feat-title">
-    <header class="ed-folio" data-reveal><b>03</b><span>Features</span><span><?= e(plain($c['craft']['kicker'])) ?></span></header>
+    <header class="ed-folio" data-reveal><b><?= $no('features') ?></b><span>Features</span><span><?= e(plain($c['craft']['kicker'])) ?></span></header>
     <h2 class="ed-headline ed-headline--center" id="ed-feat-title" data-reveal><?= e(plain($c['craft']['titleA'])) ?> <em><?= e(plain($c['craft']['titleB'])) ?></em></h2>
     <ol class="ed-featlist" data-reveal-group>
 <?php foreach ((array) $c['craft']['items'] as $i => $item): $cp = $s['craft'][$i] ?? null; ?>
@@ -148,11 +151,11 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </ol>
   </section>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'editorial', 'lead' => '<header class="ed-folio" data-reveal><b>04</b><span>Partners</span><span>{kicker}</span></header>']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <!-- Classifieds + Letters -->
   <section class="ed-back" id="classifieds" aria-labelledby="ed-class-title">
-    <header class="ed-folio" data-reveal><b><?= $no(4) ?></b><span>Find her</span><span>Classifieds</span></header>
+    <header class="ed-folio" data-reveal><b><?= $no('classifieds') ?></b><span>Find her</span><span>Classifieds</span></header>
     <div class="ed-back__grid">
       <div>
         <h2 class="ed-headline" id="ed-class-title" data-reveal><?= rich($c['social']['title']) ?></h2>
@@ -172,7 +175,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
       </div>
 <?php if ($notes): ?>
       <div class="ed-letters" id="note">
-        <header class="ed-folio ed-folio--small"><b><?= $no(5) ?></b><span>Letters to the editor</span></header>
+        <header class="ed-folio ed-folio--small"><b><?= $no('note') ?></b><span>Letters to the editor</span></header>
         <h2 class="ed-headline ed-headline--small" id="note-title"><?= rich($c['note']['title']) ?></h2>
         <p class="ed-standfirst"><?= e(plain($c['note']['intro'])) ?></p>
         <?php Tpl::partial('note', ['site' => $site, 'variant' => 'editorial']); ?>

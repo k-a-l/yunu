@@ -664,9 +664,13 @@ final class Admin
         $cur['title'] = clean_text($in['title'] ?? '', 90) ?: 'Collaborations';
         $cur['intro'] = clean_text($in['intro'] ?? '', 300, true);
         $cur['disclosure'] = clean_text($in['disclosure'] ?? '', 200);
+        $cur['place'] = isset(Collabs::PLACES[$in['place'] ?? '']) ? (string) $in['place'] : 'end';
+        $cur['products'] = isset(Collabs::LISTS[$in['products'] ?? '']) ? (string) $in['products'] : 'featured';
+        $cur['picksTitle'] = clean_text($in['picksTitle'] ?? '', 60);
         Store::set('collabs', $cur);
-        Auth::audit('collabs.save', $cur['enabled'] ? 'on' : 'off');
-        return ['ok', $cur['enabled'] ? 'Collaborations section saved.' : 'The Collaborations section is hidden on the site.', 'collabs'];
+        Auth::audit('collabs.save', ($cur['enabled'] ? 'on' : 'off') . ', ' . $cur['place'] . ', ' . $cur['products']);
+        $where = ['top' => 'first, before the home screen', 'hero' => 'right after the home screen', 'gallery' => 'after the photos', 'end' => 'near the end of the page'];
+        return ['ok', $cur['enabled'] ? 'Collaborations section saved: it shows ' . $where[$cur['place']] . '.' : 'The Collaborations section is hidden on the site.', 'collabs'];
     }
 
     /** Flash cards: the pop-up stories for promoted products and companies. */
@@ -675,22 +679,31 @@ final class Admin
         $from = Collabs::date((string) ($in['flash_from'] ?? ''));
         $to = Collabs::date((string) ($in['flash_to'] ?? ''));
         if ($from !== '' && $to !== '' && $to < $from) {
-            return ['error', 'The flash cards’ last day is before the first day.', 'collabs#flash'];
+            return ['error', 'The pop-ups’ last day is before the first day.', 'collabs#flash'];
         }
+        $flash = ['from' => $from, 'to' => $to, 'max' => max(1, min(12, (int) ($in['flash_max'] ?? 5)))];
+        $on = [];
+        $names = ['stories' => 'the stories', 'popup' => 'the pop-up card', 'tile' => 'the corner tile'];
+        foreach (Collabs::DESIGNS as $d) {
+            $flash[$d] = [
+                'enabled'   => !empty($in[$d . '_enabled']),
+                'mode'      => ($in[$d . '_mode'] ?? '') === 'stay' ? 'stay' : 'timed',
+                'seconds'   => max(2, min(60, (int) ($in[$d . '_seconds'] ?? 6))),
+                'delay'     => max(0, min(120, (int) ($in[$d . '_delay'] ?? 6))),
+                'frequency' => in_array($in[$d . '_frequency'] ?? '', ['every', 'session', 'day', 'week'], true) ? (string) $in[$d . '_frequency'] : 'session',
+                'show'      => in_array($in[$d . '_show'] ?? '', ['all', 'brands', 'products'], true) ? (string) $in[$d . '_show'] : 'all',
+            ];
+            if ($flash[$d]['enabled']) {
+                $on[] = $names[$d];
+            }
+        }
+        $flash['tile']['side'] = ($in['tile_side'] ?? '') === 'right' ? 'right' : 'left';
         $cur = (array) Store::get('collabs', []);
-        $cur['flash'] = [
-            'enabled' => !empty($in['flash_enabled']),
-            'delay' => max(0, min(120, (int) ($in['flash_delay'] ?? 6))),
-            'seconds' => max(2, min(30, (int) ($in['flash_seconds'] ?? 6))),
-            'autoplay' => !empty($in['flash_autoplay']),
-            'frequency' => in_array($in['flash_frequency'] ?? '', ['every', 'session', 'day', 'week'], true) ? (string) $in['flash_frequency'] : 'session',
-            'max' => max(1, min(12, (int) ($in['flash_max'] ?? 5))),
-            'from' => $from,
-            'to' => $to,
-        ];
+        $cur['flash'] = $flash;
         Store::set('collabs', $cur);
-        Auth::audit('collabs.flash', $cur['flash']['enabled'] ? 'on' : 'off');
-        return ['ok', $cur['flash']['enabled'] ? 'Flash cards saved — they show on the site.' : 'Flash cards saved (switched off).', 'collabs#flash'];
+        Auth::audit('collabs.flash', $on ? implode(', ', $on) : 'off');
+        $list = count($on) > 1 ? implode(', ', array_slice($on, 0, -1)) . ' and ' . end($on) : ($on[0] ?? '');
+        return ['ok', $on ? 'Pop-ups saved. Showing: ' . $list . '.' : 'Pop-ups saved (all switched off).', 'collabs#flash'];
     }
 
     private static function aCollabBrandSave(array $in): array

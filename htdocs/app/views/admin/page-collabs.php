@@ -1,6 +1,6 @@
 <?php
 /**
- * Collaborations: companies, their products, the section on the site and the flash cards.
+ * Collaborations: companies, their products, the section on the site and the pop-ups (flash).
  *   ?p=collabs                         overview
  *   ?p=collabs&brand=new | <id>        a company (and its products)
  *   ?p=collabs&brand=<id>&product=new | <id>   a product
@@ -80,11 +80,23 @@ if ($brandParam === ''):
     }
     $now = time();
     $promotedCount = 0;
+    $promotedBrands = 0;
+    $promotedProducts = 0;
     foreach ($brands as $b) {
         if ((int) $b['visible'] === 1) {
-            $promotedCount += (int) ($stats[(int) $b['id']]['pr'] ?? 0) + ((int) $b['promoted'] === 1 ? 1 : 0);
+            $promotedBrands += (int) $b['promoted'] === 1 ? 1 : 0;
+            $promotedProducts += (int) ($stats[(int) $b['id']]['pr'] ?? 0);
         }
     }
+    $promotedCount = $promotedBrands + $promotedProducts;
+    $designInfo = [
+        'stories' => ['Stories', 'Full-screen cards one after another, like Instagram stories.', 'flash-stories'],
+        'popup'   => ['Pop-up card', 'One card in the middle of the page, over the dimmed site.', 'flash-popup'],
+        'tile'    => ['Corner tile', 'A small partnership card in a corner while visitors browse.', 'flash-tile'],
+    ];
+    $howOften = ['every' => 'Every time a page opens', 'session' => 'Once per visit', 'day' => 'Once a day', 'week' => 'Once a week'];
+    $tileOften = ['every' => 'On every page, even after closing', 'session' => 'Until closed (for this visit)', 'day' => 'Until closed, then not for a day', 'week' => 'Until closed, then not for a week'];
+    $shows = ['all' => 'Companies and products', 'brands' => 'Partnerships only', 'products' => 'Products only'];
 ?>
 <p class="lead">Companies you collaborate with and their products. Each company shows in its own colours; visitors open the details and visit or buy through your links (each click is counted).</p>
 
@@ -122,7 +134,7 @@ if ($brandParam === ''):
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.brand.flip"><input type="hidden" name="id" value="<?= $bid ?>"><input type="hidden" name="field" value="visible">
           <button class="sw<?= (int) $b['visible'] === 1 ? ' is-on' : '' ?>" type="submit" aria-pressed="<?= (int) $b['visible'] === 1 ? 'true' : 'false' ?>" title="Show on the site"><span class="sw__ui" aria-hidden="true"></span><span class="sr-only">Show <?= e($b['name']) ?> on the site</span></button></form>
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.brand.flip"><input type="hidden" name="id" value="<?= $bid ?>"><input type="hidden" name="field" value="promoted">
-          <button class="btn btn--icon <?= (int) $b['promoted'] === 1 ? 'btn--soft' : 'btn--ghost' ?>" type="submit" aria-pressed="<?= (int) $b['promoted'] === 1 ? 'true' : 'false' ?>" title="Promote (flash cards)"><?= F::icon('star') ?><span class="sr-only">Promote <?= e($b['name']) ?></span></button></form>
+          <button class="btn btn--icon <?= (int) $b['promoted'] === 1 ? 'btn--soft' : 'btn--ghost' ?>" type="submit" aria-pressed="<?= (int) $b['promoted'] === 1 ? 'true' : 'false' ?>" title="Promote (pop-ups)"><?= F::icon('star') ?><span class="sr-only">Promote <?= e($b['name']) ?></span></button></form>
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.brand.move"><input type="hidden" name="id" value="<?= $bid ?>"><input type="hidden" name="dir" value="up">
           <button class="btn btn--ghost btn--icon" type="submit" aria-label="Move <?= e($b['name']) ?> up"<?= $i === 0 ? ' disabled' : '' ?>><?= F::icon('up') ?></button></form>
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.brand.move"><input type="hidden" name="id" value="<?= $bid ?>"><input type="hidden" name="dir" value="down">
@@ -142,6 +154,9 @@ if ($brandParam === ''):
     <h2><?= F::icon('text') ?> The section on the site</h2>
     <p class="muted">Shown in every theme, with a “Collabs” link in the menu. It appears once at least one company is visible.</p>
     <?= F::toggle('enabled', 'Show the Collaborations section', $cfg['enabled']) ?>
+    <?= F::select('place', 'Where on the page', Collabs::PLACES, $cfg['place'], ['help' => '“First” puts it before the home screen, so visitors see your collaborations and products straight away. The menu link moves with it.']) ?>
+    <?= F::select('products', 'Products under the companies', Collabs::LISTS, $cfg['products'], ['help' => 'A row of product cards under the company cards, with arrows and a filter per company. Tapping one opens it.']) ?>
+    <?= F::text('picksTitle', 'Heading over the products', $cfg['picksTitle'], ['maxlength' => 60, 'placeholder' => $cfg['products'] === 'all' ? 'Products' : 'Featured picks', 'help' => 'Leave empty for “Featured picks” (promoted only) or “Products” (all).']) ?>
     <?= F::text('kicker', 'Small heading', $cfg['kicker'] ?? '', ['maxlength' => 40]) ?>
     <?= F::text('title', 'Title', $cfg['title'] ?? '', ['maxlength' => 90, 'help' => 'Put *stars* around words to highlight them.']) ?>
     <?= F::area('intro', 'Intro', $cfg['intro'] ?? '', ['rows' => 2, 'maxlength' => 300]) ?>
@@ -149,27 +164,73 @@ if ($brandParam === ''):
     <div class="row"><button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save</button></div>
   </form>
 
-  <form method="post" class="card stack" id="flash">
-    <?= Auth::csrfField() ?>
-    <input type="hidden" name="action" value="collabs.flash">
-    <h2><?= F::icon('sparkle') ?> Flash cards</h2>
-    <p class="muted">Pop-up cards, like stories, for everything marked <b>promoted</b> ★ — right now <b><?= $promotedCount ?></b> <?= $promotedCount === 1 ? 'item' : 'items' ?>. Visitors can skip, visit, pause or close them.</p>
-    <?= F::toggle('flash_enabled', 'Show flash cards to visitors', $cfg['flash']['enabled']) ?>
-    <div class="grid2">
-      <?= F::text('flash_delay', 'Wait before showing (seconds)', (string) $cfg['flash']['delay'], ['type' => 'number', 'min' => 0, 'max' => 120, 'step' => 1, 'inputmode' => 'numeric']) ?>
-      <?= F::text('flash_seconds', 'Seconds per card', (string) $cfg['flash']['seconds'], ['type' => 'number', 'min' => 2, 'max' => 30, 'step' => 1, 'inputmode' => 'numeric']) ?>
-      <?= F::select('flash_frequency', 'How often', ['every' => 'Every visit to a page', 'session' => 'Once per visit (session)', 'day' => 'Once a day', 'week' => 'Once a week'], $cfg['flash']['frequency']) ?>
-      <?= F::text('flash_max', 'At most (cards)', (string) $cfg['flash']['max'], ['type' => 'number', 'min' => 1, 'max' => 12, 'step' => 1, 'inputmode' => 'numeric']) ?>
-      <?= F::text('flash_from', 'First day (optional)', $cfg['flash']['from'], ['type' => 'date']) ?>
-      <?= F::text('flash_to', 'Last day (optional)', $cfg['flash']['to'], ['type' => 'date']) ?>
-    </div>
-    <?= F::toggle('flash_autoplay', 'Move to the next card by itself', $cfg['flash']['autoplay'], 'Off = visitors tap Skip or the arrows to move on.') ?>
-    <div class="row">
-      <button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save</button>
-      <a class="btn btn--ghost" href="/?flash=1" target="_blank" rel="noopener"><?= F::icon('eye') ?> Preview on the site</a>
-    </div>
-  </form>
+  <div class="card stack">
+    <h2><?= F::icon('star') ?> What the pop-ups show</h2>
+    <p class="muted">The companies and products marked <b>promoted</b> ★ in the lists above and below: right now <b><?= $promotedBrands ?></b> <?= $promotedBrands === 1 ? 'company' : 'companies' ?> (shown as <b>partnership cards</b>) and <b><?= $promotedProducts ?></b> <?= $promotedProducts === 1 ? 'product' : 'products' ?>.</p>
+<?php if ($promotedCount === 0): ?>
+    <p class="note">Nothing is promoted, so a pop-up that is switched on shows all your companies and products (up to “At most”). Tap ☆ next to a company or a product to choose what it shows.</p>
+<?php endif; ?>
+    <ul class="hint-list">
+      <li>A <b>partnership card</b> shows the company’s label (for example “Paid partnership with …”), its logo, promo code and a Visit button.</li>
+      <li>A <b>product</b> shows its photo, price, sale price and a Buy button.</li>
+      <li>Each design below can be on or off, and can move on by itself (with Skip) or stay until the visitor closes it with ×.</li>
+    </ul>
+  </div>
 </div>
+
+<form method="post" class="card stack" id="flash">
+  <?= Auth::csrfField() ?>
+  <input type="hidden" name="action" value="collabs.flash">
+  <div class="card__head">
+    <h2><?= F::icon('sparkle') ?> Pop-ups (flash)</h2>
+<?php $onNow = array_filter(Collabs::DESIGNS, static fn ($d) => $cfg['flash'][$d]['enabled']); ?>
+    <span class="pill <?= $onNow ? 'pill--ok' : '' ?>"><?= $onNow ? count($onNow) . ' on' : 'all off' ?></span>
+  </div>
+  <p class="muted">Pick one design or several. The stories and the pop-up card never open together on the same page: if both are on, the stories come first and the card waits for a later page.</p>
+  <div class="fdesigns">
+<?php foreach ($designInfo as $d => [$title, $about, $pic]): $x = $cfg['flash'][$d]; ?>
+    <fieldset class="fdesign<?= $x['enabled'] ? '' : ' is-off' ?>" data-fdesign="<?= e($d) ?>">
+      <legend class="sr-only"><?= e($title) ?></legend>
+      <div class="fdesign__head">
+        <span class="fpic fpic--<?= e($d) ?>" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div>
+          <h3><?= e($title) ?></h3>
+          <p class="muted"><?= e($about) ?></p>
+        </div>
+      </div>
+      <?= F::toggle($d . '_enabled', 'Show ' . mb_strtolower($title) . ($d === 'stories' ? '' : 's') . ' to visitors', $x['enabled']) ?>
+      <div class="fld">
+        <span class="fld__label">How it moves</span>
+        <div class="radios radios--tight">
+          <div class="ropt">
+            <label><input type="radio" name="<?= e($d) ?>_mode" value="timed"<?= $x['mode'] === 'timed' ? ' checked' : '' ?>> <span>Moves on by itself, with Skip</span></label>
+            <small class="fsecs">every <input type="number" name="<?= e($d) ?>_seconds" value="<?= (int) $x['seconds'] ?>" min="2" max="60" step="1" inputmode="numeric" aria-label="<?= e($title) ?>: seconds for each item"> seconds<?= $d === 'tile' ? ', on repeat' : ', then closes' ?></small>
+          </div>
+          <label><input type="radio" name="<?= e($d) ?>_mode" value="stay"<?= $x['mode'] === 'stay' ? ' checked' : '' ?>> <span>Stays until closed</span>
+            <small>No timer: visitors move on with the arrows and close it with ×.</small></label>
+        </div>
+      </div>
+      <div class="grid2">
+        <?= F::text($d . '_delay', 'Starts after (seconds)', (string) $x['delay'], ['type' => 'number', 'min' => 0, 'max' => 120, 'step' => 1, 'inputmode' => 'numeric', 'help' => '0 = as soon as the page opens.']) ?>
+        <?= F::select($d . '_show', 'Shows', $shows, $x['show']) ?>
+      </div>
+      <?= F::select($d . '_frequency', 'How often', $d === 'tile' ? $tileOften : $howOften, $x['frequency']) ?>
+<?php if ($d === 'tile'): ?>
+      <?= F::select('tile_side', 'Corner', ['left' => 'Bottom left', 'right' => 'Bottom right'], $cfg['flash']['tile']['side']) ?>
+<?php endif; ?>
+      <a class="btn btn--ghost btn--sm" href="/?flash=<?= e($d) ?>" target="_blank" rel="noopener"><?= F::icon('eye') ?> Preview <?= e(mb_strtolower($title)) ?></a>
+    </fieldset>
+<?php endforeach; ?>
+  </div>
+  <div class="grid3">
+    <?= F::text('flash_from', 'First day (optional)', $cfg['flash']['from'], ['type' => 'date']) ?>
+    <?= F::text('flash_to', 'Last day (optional)', $cfg['flash']['to'], ['type' => 'date']) ?>
+    <?= F::text('flash_max', 'At most (items)', (string) $cfg['flash']['max'], ['type' => 'number', 'min' => 1, 'max' => 12, 'step' => 1, 'inputmode' => 'numeric']) ?>
+  </div>
+  <div class="row">
+    <button class="btn btn--primary" type="submit"><?= F::icon('check') ?> Save pop-ups</button>
+  </div>
+</form>
 <?php
     return;
 endif;
@@ -259,7 +320,7 @@ if ($productParam !== '' && $brand !== null):
           <p class="fld__help" data-cimgs-state>Up to 12. PNGs with a transparent background float on the company colours.</p>
         </div>
         <?= $gradient($pColors ?: $bColors, (string) ($product['name'] ?? $brand['name']), $logo, true, $pColors !== []) ?>
-        <?= F::toggle('promoted', 'Promote it ★', !empty($product['promoted']), 'Shows in the flash cards and the featured row.') ?>
+        <?= F::toggle('promoted', 'Promote it ★', !empty($product['promoted']), 'Shows in the pop-ups (flash) and the featured row.') ?>
         <?= F::toggle('visible', 'Show on the site', $product === null || !empty($product['visible'])) ?>
         <details class="cadv">
           <summary>Web address</summary>
@@ -332,7 +393,7 @@ $totalClicks = (int) ($brand['clicks'] ?? 0) + array_sum(array_map(static fn ($p
         </div>
         <div class="grid2">
           <?= F::toggle('visible', 'Show on the site', $brand === null || !empty($brand['visible'])) ?>
-          <?= F::toggle('promoted', 'Promote it ★', !empty($brand['promoted']), 'Its card joins the flash cards.') ?>
+          <?= F::toggle('promoted', 'Promote it ★', !empty($brand['promoted']), 'Its partnership tile joins the pop-ups (flash).') ?>
         </div>
       </div>
       <div class="stack">
@@ -377,7 +438,7 @@ $totalClicks = (int) ($brand['clicks'] ?? 0) + array_sum(array_map(static fn ($p
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.product.flip"><input type="hidden" name="id" value="<?= $pid ?>"><input type="hidden" name="field" value="visible">
           <button class="sw<?= (int) $p['visible'] === 1 ? ' is-on' : '' ?>" type="submit" aria-pressed="<?= (int) $p['visible'] === 1 ? 'true' : 'false' ?>" title="Show on the site"><span class="sw__ui" aria-hidden="true"></span><span class="sr-only">Show <?= e($p['name']) ?> on the site</span></button></form>
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.product.flip"><input type="hidden" name="id" value="<?= $pid ?>"><input type="hidden" name="field" value="promoted">
-          <button class="btn btn--icon <?= (int) $p['promoted'] === 1 ? 'btn--soft' : 'btn--ghost' ?>" type="submit" aria-pressed="<?= (int) $p['promoted'] === 1 ? 'true' : 'false' ?>" title="Promote (flash cards)"><?= F::icon('star') ?><span class="sr-only">Promote <?= e($p['name']) ?></span></button></form>
+          <button class="btn btn--icon <?= (int) $p['promoted'] === 1 ? 'btn--soft' : 'btn--ghost' ?>" type="submit" aria-pressed="<?= (int) $p['promoted'] === 1 ? 'true' : 'false' ?>" title="Promote (pop-ups)"><?= F::icon('star') ?><span class="sr-only">Promote <?= e($p['name']) ?></span></button></form>
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.product.move"><input type="hidden" name="id" value="<?= $pid ?>"><input type="hidden" name="dir" value="up">
           <button class="btn btn--ghost btn--icon" type="submit" aria-label="Move <?= e($p['name']) ?> up"<?= $i === 0 ? ' disabled' : '' ?>><?= F::icon('up') ?></button></form>
         <form method="post"><?= Auth::csrfField() ?><input type="hidden" name="action" value="collab.product.move"><input type="hidden" name="id" value="<?= $pid ?>"><input type="hidden" name="dir" value="down">

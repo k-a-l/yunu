@@ -14,6 +14,11 @@ $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
 $roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+// Scenes are numbered in page order; Partners sits where the dashboard puts it.
+$nav = Collabs::arrange($site, ['protagonist', 'reel', 'credits', 'collabs', $notes ? 'note' : null], 'reel');
+$navLabels = ['protagonist' => 'The protagonist', 'reel' => 'The reel', 'credits' => 'Credits', 'collabs' => 'Partners', 'note' => 'Reviews'];
+$scene = static fn (string $k): string => $roman[(int) array_search($k, $nav, true)] ?? '';
+$cargs = ['variant' => 'noir', 'lead' => '<p class="nr-slate" data-reveal><b>In association with</b> <span>{kicker}</span></p>'];
 $styles = ['assets/themes/noir/style.css'];
 Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['heroSizes' => '100vw']);
 ?>
@@ -25,15 +30,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <header class="nr-top">
   <a class="nr-mark" href="#top" aria-label="<?= e(plain($id['displayName'])) ?> — back to the opening"><svg aria-hidden="true"><use href="#i-letters"/></svg></a>
   <nav class="nr-links" id="nr-menu" aria-label="Scenes">
-    <a href="#protagonist"><i>I</i> The protagonist</a>
-    <a href="#reel"><i>II</i> The reel</a>
-    <a href="#credits"><i>III</i> Credits</a>
-<?php if ($collabs): ?>
-    <a href="#collabs"><i>IV</i> Partners</a>
-<?php endif; ?>
-<?php if ($notes): ?>
-    <a href="#note"><i><?= $collabs ? 'V' : 'IV' ?></i> Reviews</a>
-<?php endif; ?>
+<?php foreach ($nav as $k): ?>
+    <a href="#<?= $k ?>"><i><?= $scene($k) ?></i> <?= e($navLabels[$k]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="nr-top__end">
     <?= Tpl::like($site, 'site', 'Applaud this page', 'nr-applause') ?>
@@ -43,6 +42,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <!-- Opening titles -->
   <section class="nr-open" id="top">
     <?= Tpl::photo($s['hero'], '100vw', ['class' => 'nr-open__bg', 'eager' => true]) ?>
@@ -62,9 +63,11 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     <a class="nr-open__down" href="#protagonist" aria-label="Start the film"><?= Tpl::icon('arrow') ?></a>
   </section>
 
-  <!-- Scene I — the protagonist -->
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
+
+  <!-- The protagonist -->
   <section class="nr-scene nr-protagonist" id="protagonist" aria-labelledby="nr-p-title">
-    <p class="nr-slate" data-reveal><b>Scene I</b> <span><?= e(plain($c['about']['eyebrow'])) ?></span></p>
+    <p class="nr-slate" data-reveal><b>Scene <?= $scene('protagonist') ?></b> <span><?= e(plain($c['about']['eyebrow'])) ?></span></p>
     <div class="nr-poster" data-reveal>
       <?= Tpl::photo($s['aboutMain'], '(max-width: 860px) 86vw, 34vw', ['class' => 'frame nr-poster__photo']) ?>
       <?= $s['aboutSupport'] ? Tpl::photo($s['aboutSupport'], '150px', ['class' => 'nr-poster__inset', 'alt' => '']) : '' ?>
@@ -85,10 +88,10 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
-  <!-- Scene II — the reel -->
+  <!-- The reel -->
   <section class="nr-scene nr-reelscene" id="reel" aria-labelledby="nr-r-title">
     <header class="nr-reelscene__head">
-      <p class="nr-slate" data-reveal><b>Scene II</b> <span>The reel</span></p>
+      <p class="nr-slate" data-reveal><b>Scene <?= $scene('reel') ?></b> <span>The reel</span></p>
       <h2 class="nr-title" id="nr-r-title" data-reveal><?= rich($c['gallery']['title']) ?></h2>
       <p class="nr-lead" data-reveal><?= e(plain($c['gallery']['intro'])) ?> Drag the film, or double-tap a frame to applaud it.</p>
       <div class="yd-filters nr-filters" data-yd-filters role="group" aria-label="Filter the reel"></div>
@@ -113,6 +116,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
+
   <!-- Interlude — a subtitle -->
   <section class="nr-interlude" aria-label="Interlude">
     <?= Tpl::photo($s['story'], '100vw', ['class' => 'nr-interlude__bg']) ?>
@@ -123,9 +128,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </blockquote>
   </section>
 
-  <!-- Scene III — credits roll -->
+  <!-- Credits roll -->
   <section class="nr-scene nr-credits" id="credits" aria-labelledby="nr-c-title">
-    <p class="nr-slate" data-reveal><b>Scene III</b> <span><?= e(plain($c['craft']['kicker'])) ?></span></p>
+    <p class="nr-slate" data-reveal><b>Scene <?= $scene('credits') ?></b> <span><?= e(plain($c['craft']['kicker'])) ?></span></p>
     <h2 class="nr-title nr-title--center" id="nr-c-title" data-reveal><?= e(plain($c['craft']['titleA'])) ?> <em><?= e(plain($c['craft']['titleB'])) ?></em></h2>
     <p class="nr-lead nr-lead--center" data-reveal><?= e(plain($c['craft']['intro'])) ?></p>
     <ol class="nr-roll" data-reveal-group>
@@ -140,7 +145,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </ol>
   </section>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'noir', 'lead' => '<p class="nr-slate" data-reveal><b>In association with</b> <span>{kicker}</span></p>']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <!-- End credits -->
   <section class="nr-scene nr-end" id="elsewhere" aria-labelledby="nr-e-title">

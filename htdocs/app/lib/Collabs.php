@@ -13,6 +13,27 @@ defined('YD') || exit;
 
 final class Collabs
 {
+    /** The pop-up designs: full-screen stories, a card in the middle, a tile in a corner. */
+    public const DESIGNS = ['stories', 'popup', 'tile'];
+
+    /**
+     * Where the section sits on the page: first (before the home screen), right after the home
+     * screen, after the photos, or the theme's own spot near the end.
+     */
+    public const PLACES = [
+        'top'     => 'First — before the home screen',
+        'hero'    => 'Right after the home screen',
+        'gallery' => 'After the photos',
+        'end'     => 'Near the end (the theme’s own spot)',
+    ];
+
+    /** Products listed under the companies: the promoted ones, all of them, or none. */
+    public const LISTS = [
+        'featured' => 'Only promoted ★ products',
+        'all'      => 'All products',
+        'none'     => 'None (only the companies)',
+    ];
+
     public const LABELS = [
         'collab'     => 'Collaboration',
         'paid'       => 'Paid partnership',
@@ -36,20 +57,121 @@ final class Collabs
     public static function settings(array $site): array
     {
         $d = (array) (Store::defaults()['settings']['collabs'] ?? []);
-        $c = deep_merge($d, (array) ($site['collabs']['settings'] ?? $site['collabs'] ?? []));
-        $f = (array) ($c['flash'] ?? []);
-        $c['flash'] = [
-            'enabled'   => !empty($f['enabled']),
-            'delay'     => max(0, min(120, (int) ($f['delay'] ?? 6))),
-            'seconds'   => max(2, min(30, (int) ($f['seconds'] ?? 6))),
-            'autoplay'  => !array_key_exists('autoplay', $f) || !empty($f['autoplay']),
-            'frequency' => in_array($f['frequency'] ?? '', ['every', 'session', 'day', 'week'], true) ? $f['frequency'] : 'session',
-            'max'       => max(1, min(12, (int) ($f['max'] ?? 5))),
-            'from'      => self::date((string) ($f['from'] ?? '')),
-            'to'        => self::date((string) ($f['to'] ?? '')),
+        $stored = (array) ($site['collabs']['settings'] ?? $site['collabs'] ?? []);
+        $f = (array) ($stored['flash'] ?? []);
+        // v2.6.0 kept one set of flash settings (the stories): carry them over.
+        if (array_key_exists('enabled', $f) && !isset($f['stories'])) {
+            $f['stories'] = [
+                'enabled' => !empty($f['enabled']),
+                'mode' => !array_key_exists('autoplay', $f) || !empty($f['autoplay']) ? 'timed' : 'stay',
+                'seconds' => $f['seconds'] ?? 6, 'delay' => $f['delay'] ?? 6, 'frequency' => $f['frequency'] ?? 'session', 'show' => 'all',
+            ];
+        }
+        unset($f['enabled'], $f['autoplay'], $f['seconds'], $f['delay'], $f['frequency']);
+        $stored['flash'] = $f;
+        $c = deep_merge($d, $stored);
+        $f = (array) $c['flash'];
+        $flash = [
+            'from' => self::date((string) ($f['from'] ?? '')),
+            'to'   => self::date((string) ($f['to'] ?? '')),
+            'max'  => max(1, min(12, (int) ($f['max'] ?? 5))),
         ];
+        foreach (self::DESIGNS as $name) {
+            $x = (array) ($f[$name] ?? []);
+            $def = (array) ($d['flash'][$name] ?? []);
+            $flash[$name] = [
+                'enabled'   => !empty($x['enabled']),
+                'mode'      => in_array($x['mode'] ?? '', ['timed', 'stay'], true) ? $x['mode'] : ($def['mode'] ?? 'timed'),
+                'seconds'   => max(2, min(60, (int) ($x['seconds'] ?? $def['seconds'] ?? 6))),
+                'delay'     => max(0, min(120, (int) ($x['delay'] ?? $def['delay'] ?? 6))),
+                'frequency' => in_array($x['frequency'] ?? '', ['every', 'session', 'day', 'week'], true) ? $x['frequency'] : ($def['frequency'] ?? 'session'),
+                'show'      => in_array($x['show'] ?? '', ['all', 'brands', 'products'], true) ? $x['show'] : ($def['show'] ?? 'all'),
+            ];
+        }
+        $flash['tile']['side'] = ($f['tile']['side'] ?? '') === 'right' ? 'right' : 'left';
+        $c['flash'] = $flash;
         $c['enabled'] = !array_key_exists('enabled', $c) || !empty($c['enabled']);
+        $c['place'] = isset(self::PLACES[$c['place'] ?? '']) ? (string) $c['place'] : 'end';
+        $c['products'] = isset(self::LISTS[$c['products'] ?? '']) ? (string) $c['products'] : 'featured';
+        $c['picksTitle'] = trim((string) ($c['picksTitle'] ?? ''));
         return $c;
+    }
+
+    /** The place chosen in the dashboard (see PLACES). */
+    public static function place(array $site): string
+    {
+        return self::settings($site)['place'];
+    }
+
+    /**
+     * A theme's menu and section numbers in page order, with 'collabs' moved to the chosen place.
+     * $order is the theme's usual order (with 'collabs' at its own spot); $gallery the key it
+     * follows for "after the photos"; $hero the home screen's key when the menu lists it.
+     * Without anything to show, 'collabs' is left out.
+     */
+    public static function arrange(array $site, array $order, string $gallery, string $hero = ''): array
+    {
+        $order = array_values(array_filter($order, static fn ($k) => $k !== null && $k !== ''));
+        if (!self::has($site)) {
+            return array_values(array_filter($order, static fn ($k) => $k !== 'collabs'));
+        }
+        $place = self::place($site);
+        if ($place === 'end' && in_array('collabs', $order, true)) {
+            return $order;
+        }
+        $rest = array_values(array_filter($order, static fn ($k) => $k !== 'collabs'));
+        $at = 0;
+        if ($place === 'top') {
+            $at = $hero !== '' && ($i = array_search($hero, $rest, true)) !== false ? (int) $i : 0;
+        } elseif ($place === 'hero') {
+            $at = $hero !== '' && ($i = array_search($hero, $rest, true)) !== false ? (int) $i + 1 : 0;
+        } elseif ($place === 'gallery') {
+            $i = array_search($gallery, $rest, true);
+            $at = $i !== false ? (int) $i + 1 : count($rest);
+        } else {
+            $at = count($rest);
+        }
+        array_splice($rest, $at, 0, ['collabs']);
+        return $rest;
+    }
+
+    /** The products the section lists under the companies, as [company, product] pairs. */
+    public static function listed(array $site): array
+    {
+        $mode = self::settings($site)['products'];
+        $out = [];
+        if ($mode === 'none') {
+            return $out;
+        }
+        foreach (self::live($site) as $b) {
+            foreach ($b['products'] as $p) {
+                if ($mode === 'all' || $p['promoted']) {
+                    $out[] = [$b, $p];
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** Is any pop-up design switched on? */
+    public static function flashOn(array $settings): bool
+    {
+        foreach (self::DESIGNS as $name) {
+            if (!empty($settings['flash'][$name]['enabled'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** ?flash=stories|popup|tile (or 1 / all) shows that pop-up right away: the dashboard's preview. */
+    public static function forced(): string
+    {
+        $v = strtolower(trim((string) ($_GET['flash'] ?? '')));
+        if ($v === '') {
+            return '';
+        }
+        return in_array($v, self::DESIGNS, true) ? $v : 'all';
     }
 
     public static function date(string $value): string
@@ -650,11 +772,11 @@ final class Collabs
     }
 
     /** Anything for the page's script: the section's details view and/or the flash cards. */
-    public static function client(array $site, bool $preview = false, bool $forceFlash = false): ?array
+    public static function client(array $site, bool $preview = false, string $force = ''): ?array
     {
         $cfg = self::settings($site);
         $live = self::live($site);
-        $flash = ($cfg['flash']['enabled'] || $forceFlash) && $live !== [];
+        $flash = (self::flashOn($cfg) || $force !== '') && $live !== [];
         if ($live === [] || (!$cfg['enabled'] && !$flash)) {
             return null;
         }
@@ -663,7 +785,7 @@ final class Collabs
         foreach ($live as $b) {
             $brands[] = [
                 'id' => $b['id'], 'slug' => $b['slug'], 'name' => $b['name'], 'tagline' => $b['tagline'], 'about' => $b['about'],
-                'host' => $b['host'], 'go' => $b['link'] !== '' ? '/go.php?b=' . $b['id'] : '', 'label' => $b['labelText'],
+                'host' => $b['host'], 'go' => $b['link'] !== '' ? '/go.php?b=' . $b['id'] : '', 'label' => $b['labelText'], 'kind' => $b['label'],
                 'code' => $b['code'], 'codeNote' => $b['codeNote'], 'colors' => $b['colors'], 'promoted' => $b['promoted'],
                 'logo' => $img($b['logo']), 'cover' => $img($b['cover']),
                 'products' => array_map(static fn ($p) => [
@@ -678,7 +800,7 @@ final class Collabs
             'section' => $cfg['enabled'],
             'brands' => $brands,
             'disclosure' => plain($cfg['disclosure'] ?? ''),
-            'flash' => $flash ? ['force' => $forceFlash] + $cfg['flash'] : null,
+            'flash' => $flash ? ['force' => $force] + $cfg['flash'] : null,
             'preview' => $preview,
         ];
     }

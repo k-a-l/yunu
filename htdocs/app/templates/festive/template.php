@@ -14,6 +14,10 @@ $photos = $site['photos'];
 $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
+// The menu follows the page order; the Collaborations section sits where the dashboard puts it.
+$nav = Collabs::arrange($site, ['lamps', 'album', 'about', 'collabs', $notes ? 'note' : null], 'album');
+$navLabels = ['lamps' => 'Light a lamp', 'album' => 'Album', 'about' => 'About', 'collabs' => 'Collabs', 'note' => 'Wishes'];
+$cargs = ['variant' => 'festive'];
 $first = plain($id['firstName']);
 $deva = ['१', '२', '३', '४', '५', '६'];
 $styles = ['assets/themes/festive/style.css'];
@@ -61,15 +65,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     <span class="fs-brand__name"><?= e($first) ?></span>
   </a>
   <nav class="fs-links" id="fs-menu" aria-label="Primary">
-    <a href="#lamps">Light a lamp</a>
-    <a href="#album">Album</a>
-    <a href="#about">About</a>
-<?php if ($collabs): ?>
-    <a href="#collabs">Collabs</a>
-<?php endif; ?>
-<?php if ($notes): ?>
-    <a href="#note">Wishes</a>
-<?php endif; ?>
+<?php foreach ($nav as $k): ?>
+    <a href="#<?= $k ?>"><?= e($navLabels[$k]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="fs-nav__end">
     <?= Tpl::contactButton('fs-contact') ?>
@@ -78,6 +76,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <!-- The jharokha window -->
   <section class="fs-hero" id="top">
     <p class="fs-eyebrow" data-reveal><?= Tpl::icon('diya') ?> <?= e(plain($c['hero']['eyebrow'])) ?></p>
@@ -107,6 +107,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <?php endforeach; endfor; ?>
     </div>
   </div>
+
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
 
   <!-- Light the lamps -->
   <section class="fs-night" id="lamps" aria-labelledby="fs-lamps-title">
@@ -144,6 +146,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <?php endforeach; ?>
     </div>
   </section>
+
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
 
   <!-- About: two windows and rangoli tiles -->
   <section class="fs-section fs-about" id="about" aria-labelledby="fs-about-title">
@@ -195,7 +199,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     <?= $diyas(9, 'fs-diyas--story') ?>
   </section>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'festive']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <!-- Invitation cards -->
   <section class="fs-section fs-invites" id="hello" aria-labelledby="fs-hello-title">

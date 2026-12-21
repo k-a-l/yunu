@@ -6,6 +6,10 @@ $id = $site['identity'];
 $c = $site['content'];
 $s = $site['slots'];
 $collabs = Collabs::has($site);
+// The menus follow the page order; the Collaborations section sits where the dashboard puts it.
+$nav = Collabs::arrange($site, ['home', 'about', 'gallery', 'collabs', 'social'], 'gallery', 'home');
+$navLabels = ['home' => 'Home', 'about' => 'About', 'gallery' => 'Gallery', 'collabs' => 'Collabs', 'social' => 'Social'];
+$cargs = ['variant' => 'ethereal', 'attrs' => 'data-nav-section="collabs"'];
 $first = plain($id['firstName']);
 $last = plain($id['lastName']);
 $featured = array_values(array_filter($site['socials'], static fn ($x) => $x['featured']))[0] ?? ($site['socials'][0] ?? null);
@@ -85,13 +89,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
         <span class="sr-only"> — back to the top</span>
       </a>
       <ul class="nav__links">
-        <li><a href="#home" data-nav="home">Home</a></li>
-        <li><a href="#about" data-nav="about">About</a></li>
-        <li><a href="#gallery" data-nav="gallery">Gallery</a></li>
-<?php if ($collabs): ?>
-        <li><a href="#collabs" data-nav="collabs">Collabs</a></li>
-<?php endif; ?>
-        <li><a href="#social" data-nav="social">Social</a></li>
+<?php foreach ($nav as $k): ?>
+        <li><a href="#<?= $k ?>" data-nav="<?= $k ?>"><?= e($navLabels[$k]) ?></a></li>
+<?php endforeach; ?>
         <li class="nav__indicator" aria-hidden="true"></li>
       </ul>
       <div class="nav__end">
@@ -105,19 +105,17 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
   <div class="menu" id="mobile-menu" inert>
     <nav class="menu__nav" aria-label="Mobile">
       <ol class="menu__links">
-        <li><a href="#home"><span class="menu__num">01</span><span class="menu__label">Home</span></a></li>
-        <li><a href="#about"><span class="menu__num">02</span><span class="menu__label">About</span></a></li>
-        <li><a href="#gallery"><span class="menu__num">03</span><span class="menu__label">Gallery</span></a></li>
-<?php if ($collabs): ?>
-        <li><a href="#collabs"><span class="menu__num">04</span><span class="menu__label">Collabs</span></a></li>
-<?php endif; ?>
-        <li><a href="#social"><span class="menu__num"><?= $collabs ? '05' : '04' ?></span><span class="menu__label">Social</span></a></li>
+<?php foreach ($nav as $i => $k): ?>
+        <li><a href="#<?= $k ?>"><span class="menu__num"><?= sprintf('%02d', $i + 1) ?></span><span class="menu__label"><?= e($navLabels[$k]) ?></span></a></li>
+<?php endforeach; ?>
       </ol>
     </nav>
     <div class="menu__foot"><p class="label">Find her elsewhere</p><ul class="menu__social" data-social-list></ul></div>
   </div>
 
   <main id="main">
+    <?php Tpl::collabs($site, 'top', $cargs); ?>
+
     <section class="hero" id="home" data-nav-section="home" aria-labelledby="hero-title" tabindex="-1">
       <div class="hero__inner">
         <div class="hero__topline" data-hero-in><span class="label">Issue Nº 01</span><span class="label hero__topline-mid">The Ethereal Edition</span><span class="label"><?= e(date('Y')) ?></span></div>
@@ -146,6 +144,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
     </section>
 
     <div class="ribbon" aria-hidden="true"><div class="ribbon__track" id="ribbon-track"><?php foreach ((array) $c['phrases'] as $p): ?><span class="ribbon__item"><?= e(plain($p)) ?></span><?php endforeach; ?></div></div>
+
+    <?php Tpl::collabs($site, 'hero', $cargs); ?>
 
     <section class="about section" id="about" data-nav-section="about" aria-labelledby="about-title" tabindex="-1">
       <header class="folio" data-reveal><span>Nº 02</span><span>About</span><span>Beyond the frame</span></header>
@@ -205,6 +205,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
       <noscript><div class="masonry masonry--static"><?php foreach ($site['photos'] as $p): ?><img src="<?= e($p['src']) ?>" alt="<?= e($p['alt']) ?>" width="<?= $p['w'] ?>" height="<?= $p['h'] ?>"><?php endforeach; ?></div></noscript>
     </section>
 
+    <?php Tpl::collabs($site, 'gallery', $cargs); ?>
+
     <section class="story" id="story" data-nav-section="gallery" data-theme="dark" aria-label="A visual story">
       <div class="story__sticky">
         <figure class="story__media"><?= $img($s['story'], '100vw', 'loading="lazy" data-img="story"') ?></figure>
@@ -214,7 +216,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles', 'script
       </div>
     </section>
 
-    <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'ethereal', 'attrs' => 'data-nav-section="collabs"']); ?>
+    <?php Tpl::collabs($site, 'end', $cargs); ?>
 
     <section class="social section" id="social" data-nav-section="social" aria-labelledby="social-title" tabindex="-1">
       <header class="folio" data-reveal><span>Nº 06</span><span>Elsewhere</span><span>Follow along</span></header>

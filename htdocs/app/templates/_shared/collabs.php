@@ -1,11 +1,13 @@
 <?php
 /**
  * The Collaborations section, shared by every theme: company cards in each company's own
- * gradient, then the promoted products ("Featured picks"). Tapping opens the details view
+ * gradient, then a row of products (the promoted ones or all of them, as set in the dashboard),
+ * with arrows and, for several companies, a filter. Tapping opens the details view
  * (assets/js/collabs.js) with a shareable #collab/<company>[/<product>] link.
  * Expects $site and $variant (the theme), styled by assets/css/collabs.css + theme tokens.
  * Optional: $lead (the theme's own small heading in place of the kicker, trusted markup where
- * {kicker} becomes the kicker text) and $attrs (extra attributes for the section).
+ * {kicker} becomes the kicker text), $attrs (extra attributes for the section) and $slot (the
+ * place it was rendered at: top, hero, gallery or end; see Tpl::collabs).
  */
 defined('YD') || exit;
 if (!Collabs::has($site)) {
@@ -16,6 +18,7 @@ $brands = Collabs::live($site);
 $variant = (string) ($variant ?? '');
 $lead = (string) ($lead ?? '');
 $attrs = (string) ($attrs ?? '');
+$slot = (string) ($slot ?? 'end');
 $vars = static fn (array $c): string => $c ? '--g1:' . $c['from'] . ';--g2:' . $c['to'] . ';--ga:' . $c['angle'] . 'deg;--gi:' . $c['text'] : '';
 $img = static function (?array $i, string $sizes, string $class = '', string $alt = ''): string {
     if (!$i) {
@@ -25,16 +28,14 @@ $img = static function (?array $i, string $sizes, string $class = '', string $al
     return '<picture class="' . e($class) . ($i['alpha'] ? ' is-clear' : '') . '">' . $webp . '<img src="' . e($i['src']) . '" srcset="' . e($i['srcset']) . '" sizes="' . e($sizes)
         . '" width="' . (int) $i['w'] . '" height="' . (int) $i['h'] . '" alt="' . e($alt) . '" loading="lazy" decoding="async" draggable="false"></picture>';
 };
-$featured = [];
-foreach ($brands as $b) {
-    foreach ($b['products'] as $p) {
-        if ($p['promoted']) {
-            $featured[] = [$b, $p];
-        }
-    }
+$listed = Collabs::listed($site);
+$picksTitle = $cfg['picksTitle'] !== '' ? $cfg['picksTitle'] : ($cfg['products'] === 'all' ? 'Products' : 'Featured picks');
+$picksFrom = [];
+foreach ($listed as [$b]) {
+    $picksFrom[$b['slug']] = $b['name'];
 }
 ?>
-<section class="yd-collabs<?= $variant !== '' ? ' yd-collabs--' . e($variant) : '' ?>" id="collabs" aria-labelledby="collabs-title"<?= $attrs !== '' ? ' ' . $attrs : '' ?>>
+<section class="yd-collabs<?= $variant !== '' ? ' yd-collabs--' . e($variant) : '' ?> yd-collabs--at-<?= e($slot) ?>" id="collabs" aria-labelledby="collabs-title"<?= $attrs !== '' ? ' ' . $attrs : '' ?>>
 <?= $lead !== '' ? str_replace('{kicker}', e(plain(($cfg['kicker'] ?? '') !== '' ? $cfg['kicker'] : 'Collaborations')), $lead) . "\n" : '' ?>
   <header class="yd-collabs__head" data-reveal>
 <?php if ($lead === '' && ($cfg['kicker'] ?? '') !== ''): ?>
@@ -77,12 +78,26 @@ foreach ($brands as $b) {
 <?php endforeach; ?>
   </ul>
 
-<?php if ($featured): ?>
-  <div class="yd-picks">
-    <h3 class="yd-picks__title" data-reveal><?= Tpl::icon('heart') ?> Featured picks</h3>
+<?php if ($listed): ?>
+  <div class="yd-picks" data-yd-picks>
+    <div class="yd-picks__head" data-reveal>
+      <h3 class="yd-picks__title"><?= Tpl::icon('heart') ?> <?= e(plain($picksTitle)) ?></h3>
+      <span class="yd-picks__nav" hidden>
+        <button type="button" data-picks-step="-1" aria-label="Back"><?= Tpl::icon('prev') ?></button>
+        <button type="button" data-picks-step="1" aria-label="More products"><?= Tpl::icon('arrow') ?></button>
+      </span>
+    </div>
+<?php if (count($picksFrom) > 1): ?>
+    <div class="yd-picks__filter" role="group" aria-label="Show products from" data-reveal>
+      <button type="button" data-picks-filter="" aria-pressed="true">All</button>
+<?php foreach ($picksFrom as $slug => $name): ?>
+      <button type="button" data-picks-filter="<?= e($slug) ?>" aria-pressed="false"><?= e($name) ?></button>
+<?php endforeach; ?>
+    </div>
+<?php endif; ?>
     <ul class="yd-picks__row">
-<?php foreach ($featured as [$b, $p]): $main = $p['images'][0] ?? null; ?>
-      <li>
+<?php foreach ($listed as [$b, $p]): $main = $p['images'][0] ?? null; ?>
+      <li data-brand="<?= e($b['slug']) ?>">
         <a class="yd-pick" href="#collab/<?= e($b['slug']) ?>/<?= e($p['slug']) ?>" data-yd-collab="<?= e($b['slug']) ?>/<?= e($p['slug']) ?>" style="<?= e($vars($p['colors'] ?: $b['colors'])) ?>">
           <span class="yd-pick__media"><?= $main ? $img($main, '(max-width: 700px) 60vw, 260px', 'yd-pick__img', $p['name']) : '<span class="yd-pick__ph">' . e(mb_strtoupper(mb_substr($p['name'], 0, 1))) . '</span>' ?></span>
           <span class="yd-pick__brand"><?= e($b['name']) ?></span>
@@ -90,6 +105,7 @@ foreach ($brands as $b) {
 <?php if ($p['price'] !== '' || $p['sale'] !== ''): ?>
           <span class="yd-pick__price"><?php if ($p['sale'] !== ''): ?><b><?= e($p['sale']) ?></b> <s><?= e($p['price']) ?></s><?php else: ?><b><?= e($p['price']) ?></b><?php endif; ?></span>
 <?php endif; ?>
+          <span class="yd-pick__view" aria-hidden="true">View <?= Tpl::icon('arrow') ?></span>
         </a>
       </li>
 <?php endforeach; ?>

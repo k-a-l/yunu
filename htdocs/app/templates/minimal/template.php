@@ -13,13 +13,18 @@ $photos = $site['photos'];
 $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
-$no = static fn (int $n): string => sprintf('%02d', $n + ($collabs ? 1 : 0)); // section numbers after Collabs
+// Section numbers and the menu follow the page order; Collabs sits where the dashboard puts it.
+$order = Collabs::arrange($site, ['about', 'index', 'practice', 'collabs', 'elsewhere', $notes ? 'note' : null], 'index');
+$nav = array_values(array_filter($order, static fn ($k) => $k !== 'note'));
+$navLabels = ['about' => 'About', 'index' => 'Index', 'practice' => 'Practice', 'collabs' => 'Collabs', 'elsewhere' => 'Elsewhere'];
+$sec = static fn (string $k): string => sprintf('%02d', (int) array_search($k, $order, true) + 1);
+$cargs = ['variant' => 'minimal', 'lead' => '<p class="mn-label" data-reveal>' . ($collabs ? $sec('collabs') : '') . ' — {kicker}</p>'];
 $catLabel = [];
 foreach ((array) $site['categories'] as $cat) {
     $catLabel[$cat['id']] = $cat['label'];
 }
 $styles = ['assets/themes/minimal/style.css'];
-$no = static fn (int $n): string => str_pad((string) $n, 2, '0', STR_PAD_LEFT);
+$no = static fn (int $n): string => str_pad((string) $n, 2, '0', STR_PAD_LEFT); // row and item numbers
 Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['heroSizes' => '(max-width: 760px) 92vw, 680px']);
 ?>
 <body class="mn">
@@ -29,13 +34,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <header class="mn-nav">
   <a class="mn-brand" href="#top" aria-label="<?= e(plain($id['displayName'])) ?> — back to top"><?= e(plain($id['displayName'])) ?></a>
   <nav class="mn-links" id="mn-menu" aria-label="Primary">
-    <a href="#about">About</a>
-    <a href="#index">Index</a>
-    <a href="#practice">Practice</a>
-<?php if ($collabs): ?>
-    <a href="#collabs">Collabs</a>
-<?php endif; ?>
-    <a href="#elsewhere">Elsewhere</a>
+<?php foreach ($nav as $k): ?>
+    <a href="#<?= $k ?>"><?= e($navLabels[$k]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="mn-nav__end">
     <?= Tpl::like($site, 'site', 'Like this page', 'mn-like-site') ?>
@@ -45,6 +46,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main" class="mn-col">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <section class="mn-hero" id="top">
     <p class="mn-label" data-reveal><?= e(plain($c['hero']['eyebrow'])) ?></p>
     <h1 class="mn-name" data-reveal><?= e(plain($id['displayName'])) ?></h1>
@@ -61,8 +64,10 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </figure>
   </section>
 
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
+
   <section class="mn-section" id="about" aria-labelledby="mn-about-title">
-    <p class="mn-label" data-reveal>01 — <?= e(plain($c['about']['eyebrow'])) ?></p>
+    <p class="mn-label" data-reveal><?= $sec('about') ?> — <?= e(plain($c['about']['eyebrow'])) ?></p>
     <h2 class="mn-title" id="mn-about-title" data-reveal><?= rich($c['about']['title']) ?></h2>
     <p class="mn-body" data-reveal><?= e(plain($c['about']['body'])) ?> <em><?= e(plain($c['about']['bodyEnd'])) ?></em></p>
     <dl class="mn-facts" data-reveal>
@@ -77,7 +82,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
   </section>
 
   <section class="mn-section" id="index" aria-labelledby="mn-index-title">
-    <p class="mn-label" data-reveal>02 — Index</p>
+    <p class="mn-label" data-reveal><?= $sec('index') ?> — Index</p>
     <h2 class="mn-title" id="mn-index-title" data-reveal><?= rich($c['gallery']['title']) ?></h2>
     <p class="mn-body" data-reveal><?= e(plain($c['gallery']['intro'])) ?></p>
     <div class="yd-filters" data-yd-filters role="group" aria-label="Filter the index"></div>
@@ -98,8 +103,10 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
+
   <section class="mn-section" id="practice" aria-labelledby="mn-practice-title">
-    <p class="mn-label" data-reveal>03 — <?= e(plain($c['craft']['kicker'])) ?></p>
+    <p class="mn-label" data-reveal><?= $sec('practice') ?> — <?= e(plain($c['craft']['kicker'])) ?></p>
     <h2 class="mn-title" id="mn-practice-title" data-reveal><?= e(plain($c['craft']['titleA'])) ?> <em><?= e(plain($c['craft']['titleB'])) ?></em></h2>
     <p class="mn-body" data-reveal><?= e(plain($c['craft']['intro'])) ?></p>
     <ol class="mn-practice">
@@ -114,10 +121,10 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     <figcaption><p><?= e(plain($c['story']['lineA'])) ?> <em><?= e(plain($c['story']['lineB'])) ?></em></p><span><?= e(plain($c['story']['caption'])) ?></span></figcaption>
   </figure>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'minimal', 'lead' => '<p class="mn-label" data-reveal>04 — {kicker}</p>']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <section class="mn-section" id="elsewhere" aria-labelledby="mn-else-title">
-    <p class="mn-label" data-reveal><?= $no(4) ?> — Elsewhere</p>
+    <p class="mn-label" data-reveal><?= $sec('elsewhere') ?> — Elsewhere</p>
     <h2 class="mn-title" id="mn-else-title" data-reveal><?= rich($c['social']['title']) ?></h2>
     <p class="mn-body" data-reveal><?= e(plain($c['social']['intro'])) ?></p>
     <ul class="mn-else">
@@ -133,7 +140,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 
 <?php if ($notes): ?>
   <section class="mn-section" id="note" aria-labelledby="note-title">
-    <p class="mn-label" data-reveal><?= $no(5) ?> — Note</p>
+    <p class="mn-label" data-reveal><?= $sec('note') ?> — Note</p>
     <h2 class="mn-title" id="note-title" data-reveal><?= rich($c['note']['title']) ?></h2>
     <p class="mn-body" data-reveal><?= e(plain($c['note']['intro'])) ?></p>
     <?php Tpl::partial('note', ['site' => $site, 'variant' => 'minimal']); ?>

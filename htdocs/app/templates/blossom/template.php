@@ -14,6 +14,10 @@ $photos = $site['photos'];
 $socials = $site['socials'];
 $notes = !empty($site['notes']['enabled']);
 $collabs = Collabs::has($site);
+// The menu follows the page order; the Collaborations section sits where the dashboard puts it.
+$nav = Collabs::arrange($site, ['moments', 'about', 'collabs', 'hello'], 'moments');
+$navLabels = ['moments' => 'Moments', 'about' => 'All about me', 'collabs' => 'Collabs', 'hello' => 'Say hello'];
+$cargs = ['variant' => 'blossom'];
 $first = plain($id['firstName']);
 $styles = ['assets/themes/blossom/style.css'];
 Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['heroSizes' => '(max-width: 860px) 78vw, 420px']);
@@ -29,12 +33,9 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     <span class="bl-brand__name"><?= e($first) ?></span>
   </a>
   <nav class="bl-links" id="bl-menu" aria-label="Primary">
-    <a href="#moments">Moments</a>
-    <a href="#about">All about me</a>
-<?php if ($collabs): ?>
-    <a href="#collabs">Collabs</a>
-<?php endif; ?>
-    <a href="#hello">Say hello</a>
+<?php foreach ($nav as $k): ?>
+    <a href="#<?= $k ?>"><?= e($navLabels[$k]) ?></a>
+<?php endforeach; ?>
   </nav>
   <div class="bl-nav__end">
     <?= Tpl::like($site, 'site', 'Love this page', 'bl-love-nav') ?>
@@ -44,6 +45,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 </header>
 
 <main id="main">
+  <?php Tpl::collabs($site, 'top', $cargs); ?>
+
   <!-- Hello -->
   <section class="bl-hero" id="top">
     <p class="bl-sticker" data-reveal><?= Tpl::icon('flower') ?> <?= e(plain($c['hero']['eyebrow'])) ?></p>
@@ -87,6 +90,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </div>
 
+  <?php Tpl::collabs($site, 'hero', $cargs); ?>
+
   <!-- Moments, right after hello -->
   <section class="bl-section bl-moments" id="moments" aria-labelledby="bl-moments-title">
     <header class="bl-head">
@@ -105,6 +110,8 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
 <?php endforeach; ?>
     </div>
   </section>
+
+  <?php Tpl::collabs($site, 'gallery', $cargs); ?>
 
   <!-- All about me: about + what she does -->
   <section class="bl-section bl-me" id="about" aria-labelledby="bl-me-title">
@@ -152,7 +159,7 @@ Tpl::partial('head', compact('site', 'tpl', 'look', 'preview', 'styles') + ['her
     </div>
   </section>
 
-  <?php Tpl::partial('collabs', ['site' => $site, 'variant' => 'blossom']); ?>
+  <?php Tpl::collabs($site, 'end', $cargs); ?>
 
   <!-- A little story -->
   <section class="bl-story" aria-label="A little story">

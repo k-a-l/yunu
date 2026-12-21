@@ -158,6 +158,9 @@ $check($s === 200 && $token !== '', 'note form token');
 $check($s === 409, 'companion proxy refuses when no key is configured');
 
 echo "Dashboard\n";
+$ydData = static function (string $html): array {
+    return preg_match('#<script type="application/json" id="yd-data">(.*?)</script>#s', $html, $m) ? (array) json_decode($m[1], true) : [];
+};
 $csrfOf = static function (string $html): string {
     preg_match('/name="_csrf" value="([a-f0-9]+)"/', $html, $m);
     return $m[1] ?? '';
@@ -476,7 +479,7 @@ $clicks = static function (string $table, int $id) use ($db): int {
 $check(!str_contains($home, 'id="collabs"') && !str_contains($home, 'href="#collabs"') && !str_contains($home, 'collabs.js'), 'no Collaborations section, menu link or script before a company is added');
 [, , $html] = $http('GET', '/super-admin/?p=collabs');
 file_put_contents("$out/admin-collabs-empty.html", $html);
-$check(str_contains($html, '?p=collabs&amp;brand=new') && str_contains($html, 'value="collabs.save"') && str_contains($html, 'value="collabs.flash"'), 'Collaborations page: add a company, the section and the flash cards');
+$check(str_contains($html, '?p=collabs&amp;brand=new') && str_contains($html, 'value="collabs.save"') && str_contains($html, 'value="collabs.flash"'), 'Collaborations page: add a company, the section and the pop-ups');
 $csrf = $csrfOf($html);
 $logoUid = '';
 $photoUid = '';
@@ -557,17 +560,66 @@ $check(preg_match('/<b>1<\/b> click/', $html) === 1 || str_contains($html, '1 cl
 [$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.clicks.reset', 'id' => (string) $brandId], $ajax);
 $check($clicks('brands', $brandId) === 0 && $clicks('products', $productId) === 0, '“Start from zero” resets the company’s and its products’ clicks');
 [, , $html] = $http('GET', '/super-admin/?p=collabs');
-[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.flash', 'flash_enabled' => '1', 'flash_delay' => '3', 'flash_seconds' => '5', 'flash_autoplay' => '1', 'flash_frequency' => 'day', 'flash_max' => '4', 'flash_from' => '2020-01-01', 'flash_to' => '']);
+$check(str_contains($html, 'id="flash"') && substr_count($html, 'data-fdesign=') === 3 && str_contains($html, 'name="popup_mode" value="stay"') && str_contains($html, 'name="tile_side"') && str_contains($html, 'href="/?flash=tile"'), 'Pop-ups box: stories, pop-up card and corner tile, each with its own switch, mode and preview');
+[$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.flash',
+    'stories_enabled' => '1', 'stories_mode' => 'timed', 'stories_seconds' => '5', 'stories_delay' => '3', 'stories_frequency' => 'day', 'stories_show' => 'products',
+    'popup_enabled' => '1', 'popup_mode' => 'stay', 'popup_seconds' => '99', 'popup_delay' => '500', 'popup_frequency' => 'week', 'popup_show' => 'everything',
+    'tile_mode' => 'timed', 'tile_seconds' => '7', 'tile_delay' => '4', 'tile_frequency' => 'session', 'tile_show' => 'brands', 'tile_side' => 'right',
+    'flash_max' => '4', 'flash_from' => '2020-01-01', 'flash_to' => '']);
 [, , $home] = $http('GET', '/');
-$check($s === 303 && str_contains($home, '"flash":{"force":false,"enabled":true,"delay":3,"seconds":5,"autoplay":true,"frequency":"day","max":4,"from":"2020-01-01","to":""}'), 'flash cards switched on with their timing');
-[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.flash', 'flash_enabled' => '1', 'flash_from' => '2030-01-02', 'flash_to' => '2030-01-01'], $ajax);
-$check(str_contains($html, 'flash--error') && str_contains($html, 'before the first day'), 'flash dates in the wrong order are refused');
+$fl = $ydData($home)['collabs']['flash'] ?? [];
+$check($s === 303 && ($fl['force'] ?? null) === '' && ($fl['max'] ?? 0) === 4 && ($fl['from'] ?? '') === '2020-01-01'
+    && ($fl['stories'] ?? []) === ['enabled' => true, 'mode' => 'timed', 'seconds' => 5, 'delay' => 3, 'frequency' => 'day', 'show' => 'products']
+    && ($fl['popup'] ?? []) === ['enabled' => true, 'mode' => 'stay', 'seconds' => 60, 'delay' => 120, 'frequency' => 'week', 'show' => 'all']
+    && ($fl['tile']['enabled'] ?? null) === false && ($fl['tile']['seconds'] ?? 0) === 7 && ($fl['tile']['side'] ?? '') === 'right', 'pop-ups saved per design: own mode, timing and choice; numbers kept in range');
+[$s, $headers, $html] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.flash', 'stories_enabled' => '1', 'flash_from' => '2030-01-02', 'flash_to' => '2030-01-01'], $ajax);
+$check(str_contains($html, 'flash--error') && str_contains($html, 'before the first day'), 'pop-up dates in the wrong order are refused');
 [$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.save', 'kicker' => 'Partners', 'title' => 'Brands I *love*', 'intro' => '', 'disclosure' => '']);
 [, , $home] = $http('GET', '/');
 $check($s === 303 && !str_contains($home, 'id="collabs"') && !str_contains($home, 'href="#collabs"') && str_contains($home, 'collabs.js') && str_contains($home, '"section":false'), 'section off: no section or menu link, but the flash cards still work');
 [$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collabs.save', 'enabled' => '1', 'kicker' => 'Partners', 'title' => 'Brands I *love*', 'intro' => '', 'disclosure' => 'Referral links.']);
 [, , $home] = $http('GET', '/');
-$check(str_contains($home, 'id="collabs"') && str_contains($home, 'Brands I <em>love</em>') && str_contains($home, 'Referral links.') && str_contains($home, '"flash":{"force":false,"enabled":true'), 'section back on with new words; saving it keeps the flash settings');
+$check(str_contains($home, 'id="collabs"') && str_contains($home, 'Brands I <em>love</em>') && str_contains($home, 'Referral links.') && (($ydData($home)['collabs']['flash']['popup']['mode'] ?? '') === 'stay'), 'section back on with new words; saving it keeps the pop-up settings');
+// Where the section sits and which products it lists
+[, , $html] = $http('GET', '/super-admin/?p=collabs');
+$check(str_contains($html, 'name="place"') && str_contains($html, 'value="top"') && str_contains($html, 'name="products"') && str_contains($html, 'name="picksTitle"'), 'the section form has “Where on the page”, the products to list and their heading');
+$http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.product.save', 'brand_id' => (string) $brandId, 'id' => '0', 'name' => 'Lip Oil', 'price' => '700', 'currency' => 'NPR', 'visible' => '1'], $ajax);
+[, , $home] = $http('GET', '/');
+$check(!str_contains($home, 'data-yd-collab="glow-co/lip-oil"') && str_contains($home, 'Featured picks'), 'by default only promoted products are listed under the companies');
+$sectionForm = static fn (array $extra) => ['_csrf' => $csrfOf($http('GET', '/super-admin/?p=collabs')[2]), 'action' => 'collabs.save', 'enabled' => '1', 'kicker' => 'Partners', 'title' => 'Brands I *love*', 'intro' => '', 'disclosure' => 'Referral links.'] + $extra;
+[$s, $headers, $html] = $http('POST', '/super-admin/', $sectionForm(['place' => 'top', 'products' => 'all', 'picksTitle' => 'Shop & save']), $ajax);
+$check(str_contains($html, 'it shows first, before the home screen'), 'saving says where the section now shows');
+$placed = [];
+foreach ($allMoods as $m2) {
+    [, , $page] = $http('GET', '/?mood=' . $m2);
+    $head = substr($page, 0, (int) strpos($page, '<main'));
+    if (($at = strpos($head, 'class="nav__links"')) !== false) {
+        $head = substr($head, $at); // Ethereal: its logo links to #home before the menu
+    }
+    $main = substr($page, (int) strpos($page, '<main'));
+    $ids = preg_match_all('/<section[^>]*\bid="([^"]+)"/', $main, $mm) ? $mm[1] : [];
+    $links = preg_match_all('/<a[^>]*href="#([a-z-]+)"/', $head, $nn) ? array_values(array_diff($nn[1], ['top', 'main'])) : [];
+    $ok = ($ids[0] ?? '') === 'collabs' && ($links[0] ?? '') === 'collabs' && substr_count($page, 'id="collabs"') === 1
+        && str_contains($page, 'data-yd-collab="glow-co/lip-oil"') && str_contains($page, 'Shop &amp; save') && str_contains($page, 'data-yd-picks') && $clean($page);
+    if (!$ok) {
+        $placed[] = $m2;
+    }
+    if ($m2 === 'editorial') {
+        $edTop = $page;
+    }
+}
+$check($placed === [], '“First”: in every theme the section comes before the home screen, its menu link first, with all products listed' . ($placed ? ' — not in ' . implode(', ', $placed) : ''));
+$check(str_contains($edTop, '<b>01</b><span>Partners</span>') && str_contains($edTop, '<b>02</b><span>The interview</span>'), 'Editorial numbers its pages in the new order');
+[, , $html] = $http('POST', '/super-admin/', $sectionForm(['place' => 'gallery', 'products' => 'none', 'picksTitle' => '']), $ajax);
+[, , $ed] = $http('GET', '/?mood=editorial');
+[, , $mn] = $http('GET', '/?mood=minimal');
+$check(str_contains($ed, '<b>03</b><span>Partners</span>') && str_contains($ed, '<b>04</b><span>Features</span>') && str_contains($mn, '03 — Partners') && str_contains($mn, '04 — ') && !str_contains($ed, 'data-yd-picks') && str_contains($ed, 'data-yd-collab="glow-co"'),
+    '“After the photos”: Partners after the portfolio (numbers follow), and “None” lists only the companies');
+$http('POST', '/super-admin/', $sectionForm(['place' => 'sideways', 'products' => 'everything']), $ajax);
+[, , $html] = $http('GET', '/super-admin/?p=collabs');
+[, , $home] = $http('GET', '/');
+$check(str_contains($html, '<option value="end" selected>') && str_contains($html, '<option value="featured" selected>') && !str_contains($home, 'data-yd-collab="glow-co/lip-oil"'),
+    'unknown places and lists fall back to the theme’s own spot and promoted products');
 [, , $html] = $http('GET', "/super-admin/?p=collabs&brand=$brandId");
 $yesterday = date('Y-m-d', time() - 172800);
 [$s] = $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.brand.save', 'id' => (string) $brandId, 'name' => 'Glow & Co', 'website' => 'https://glow.example.com/',
@@ -579,7 +631,15 @@ $check(!str_contains($home, 'id="collabs"') && !str_contains($home, 'collabs.js'
 $http('POST', '/super-admin/', ['_csrf' => $csrfOf($html), 'action' => 'collab.brand.save', 'id' => (string) $brandId, 'name' => 'Glow & Co', 'website' => 'https://glow.example.com/',
     'link' => 'https://glow.example.com/?ref=yuneesha', 'visible' => '1', 'ends' => '']);
 [, , $home] = $http('GET', '/?flash=1');
-$check(str_contains($home, '"flash":{"force":true'), '?flash=1 shows the flash cards right away (dashboard preview)');
+[, , $home2] = $http('GET', '/?flash=tile');
+[, , $home3] = $http('GET', '/?flash=%3Cscript%3E');
+$check((($ydData($home)['collabs']['flash']['force'] ?? '') === 'all') && (($ydData($home2)['collabs']['flash']['force'] ?? '') === 'tile') && (($ydData($home3)['collabs']['flash']['force'] ?? '') === 'all') && !str_contains($home3, '<script>"'), '?flash=1 previews every pop-up, ?flash=tile just the tile; anything else is never echoed');
+$legacy = sys_get_temp_dir() . '/yd-legacy-' . getmypid() . '.php';
+file_put_contents($legacy, '<?php define("YD", true); require ' . var_export("$docroot/app/bootstrap.php", true) . '; echo json_encode(Collabs::settings(["collabs" => ["flash" => ["enabled" => true, "autoplay" => false, "seconds" => 9, "delay" => 2, "frequency" => "day", "max" => 3, "from" => "2024-05-01"]]])["flash"]);');
+$old = (array) json_decode((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($legacy)), true);
+@unlink($legacy);
+$check(($old['stories'] ?? []) === ['enabled' => true, 'mode' => 'stay', 'seconds' => 9, 'delay' => 2, 'frequency' => 'day', 'show' => 'all'] && ($old['max'] ?? 0) === 3 && ($old['from'] ?? '') === '2024-05-01'
+    && ($old['popup']['enabled'] ?? null) === false && ($old['tile']['enabled'] ?? null) === false, 'v2.6.0 flash settings carry over as the stories design');
 [$s, $j] = $adminApi('collab.fetch', ['kind' => 'product', 'url' => $base . '/'], $csrf = $csrfOf($html));
 [$s2, $j2] = $adminApi('collab.fetch', ['kind' => 'brand', 'url' => 'http://localhost/'], $csrf);
 [$s3, $j3] = $adminApi('collab.fetch', ['kind' => 'brand', 'url' => 'http://10.0.0.8/'], $csrf);

@@ -52,7 +52,12 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  /* clip, not hidden: "hidden" makes <body> a scroll box (html has overflow-x: clip from
+     base.css, so it is no longer handed to the window) and position: sticky stops working —
+     the story section then shows a screen-high blank under the gallery. Old browsers without
+     clip keep hidden, which they hand to the window, so sticky works there too. */
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 img, svg, canvas { display: block; max-width: 100%; }
@@ -1495,12 +1500,15 @@ section[tabindex="-1"]:focus, main:focus { outline: none; }
   .craft__item { grid-template-columns: 1fr; gap: 10px; }
   .craft__preview { display: none; }
 
-  .gallery__head, .social__head { grid-template-columns: 1fr; }
+  /* minmax(0, …): a plain 1fr grows to fit the filter row (it scrolls sideways on phones),
+     which pushed the heading and its text past the right edge */
+  .gallery__head, .social__head { grid-template-columns: minmax(0, 1fr); }
   .social__grid { grid-template-columns: 1fr; max-width: 520px; margin-inline: auto; }
   .connect__codes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
   .story { height: 210vh; }
-  .story__caption { padding: 0 24px; line-height: 1.8; }
+  /* keep the caption clear of the floating buttons on the right edge */
+  .story__caption { padding: 0 72px; line-height: 1.8; }
 
   .lightbox__stage { grid-template-columns: minmax(0, 1fr); padding: 0 12px; }
   .lightbox__nav { position: absolute; top: 50%; z-index: 2; translate: 0 -50%; width: 46px; height: 46px; }

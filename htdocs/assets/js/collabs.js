@@ -3,9 +3,10 @@
  * - the details view: tap a company or product card (or open a #collab/<company>[/<product>]
  *   link) and a panel shows everything, with Visit / Buy buttons (through /go.php, which
  *   counts the click), the promo code to copy and a Share button; Back closes it;
- * - the flash cards: pop-up stories for promoted products and companies, with progress bars,
- *   auto-skip after the seconds set in the dashboard, Skip / Visit / Details / pause / close,
- *   tap left or right to go back or on, hold to pause.
+ * - the pop-ups (flash) for promoted companies (partnership tiles) and products, in three
+ *   designs switched on in the dashboard: full-screen stories, a card in the middle of the page
+ *   and a tile in a corner. Each either moves on by itself after the seconds set there (with
+ *   Skip, pause on hover / hold) or stays until the visitor closes it with ×.
  * Loaded only when the page has collaborations (see _shared/head.php).
  */
 const YD = window.YD || {};
@@ -205,81 +206,189 @@ addEventListener('popstate', route);
 addEventListener('hashchange', route);
 if (location.hash.startsWith('#collab/')) route();
 
-/* ------------------------------------------------------------- flash cards */
-const F = C?.flash;
-let fl = null;
-let card = null;
-let items = [];
-let idx = 0;
-let elapsed = 0;
-let last = 0;
-let paused = false;
-let held = 0;
-let raf = 0;
-let flOpen = false;
+/* ----------------------------------------------------- products row: arrows, filter */
+$$('[data-yd-picks]').forEach((box) => {
+  const row = $('.yd-picks__row', box);
+  const nav = $('.yd-picks__nav', box);
+  if (!row) return;
+  const [back, more] = nav ? $$('[data-picks-step]', nav) : [];
+  const sync = () => {
+    if (!nav) return;
+    const room = row.scrollWidth - row.clientWidth;
+    nav.hidden = room <= 4;
+    if (back) back.disabled = row.scrollLeft <= 2;
+    if (more) more.disabled = row.scrollLeft >= room - 2;
+  };
+  nav?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-picks-step]');
+    if (!b) return;
+    const card = $('li:not([hidden])', row);
+    const step = Math.max(card ? card.getBoundingClientRect().width + 16 : 240, row.clientWidth * 0.8);
+    row.scrollBy({ left: Number(b.dataset.picksStep) * step, behavior: reduced ? 'auto' : 'smooth' });
+  });
+  $('.yd-picks__filter', box)?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-picks-filter]');
+    if (!b) return;
+    const brand = b.dataset.picksFilter;
+    $$('[data-picks-filter]', box).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    $$('li[data-brand]', row).forEach((li) => { li.hidden = brand !== '' && li.dataset.brand !== brand; });
+    row.scrollTo({ left: 0 });
+    sync();
+  });
+  row.addEventListener('scroll', sync, { passive: true });
+  addEventListener('resize', sync, { passive: true });
+  sync();
+  // pictures arriving can change the widths
+  addEventListener('load', sync, { once: true });
+});
 
-function flashItems() {
-  const out = [];
+/* --------------------------------------------------------------- pop-ups (flash) */
+const F = C?.flash;
+const PHRASE = { collab: 'Collaboration with', paid: 'Paid partnership with', ambassador: 'Brand ambassador for', affiliate: 'In partnership with', gifted: 'Gifted by', none: 'Featuring' };
+const phrase = (b) => PHRASE[b.kind] || 'Collaboration with';
+const forced = (d) => !!F && (F.force === 'all' || F.force === d);
+const keyOf = ({ b, p }) => `${b.slug}${p ? `/${p.slug}` : ''}`;
+const goOf = ({ b, p }) => (p ? p.go : b.go);
+const codeOf = ({ b, p }) => (p ? [p.code, p.codeNote] : [b.code, b.codeNote]);
+const kickerOf = ({ b, p }) => (p ? 'Featured pick' : (b.label || 'Collaboration'));
+
+/** Promoted companies (as partnership tiles) and products, as the design's "Shows" setting asks. */
+function itemsFor(d) {
+  const show = F[d]?.show || 'all';
+  let out = [];
   for (const b of C.brands) {
     const promoted = b.products.filter((p) => p.promoted);
-    promoted.forEach((p) => out.push({ b, p }));
-    if (b.promoted && !promoted.length) out.push({ b, p: null });
+    if (show !== 'products' && (b.promoted || (show === 'brands' && promoted.length))) out.push({ b, p: null });
+    if (show !== 'brands') promoted.forEach((p) => out.push({ b, p }));
   }
-  return out.slice(0, F.max);
+  // Nothing promoted (★) for this design yet: a switched-on pop-up still shows, with every
+  // company (as a partnership card) and product, in the order of the section.
+  if (!out.length) {
+    for (const b of C.brands) {
+      if (show !== 'products') out.push({ b, p: null });
+      if (show !== 'brands') b.products.forEach((p) => out.push({ b, p }));
+    }
+  }
+  return out.slice(0, F.max || 5);
 }
 
-function flashDue() {
-  if (F.force) return true;
-  if (DATA.preview || location.hash.startsWith('#collab/')) return false;
+const today = () => {
   const d = new Date();
-  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  if ((F.from && today < F.from) || (F.to && today > F.to)) return false;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function due(d) {
+  const cfg = F[d];
+  if (forced(d)) return true;
+  if (!cfg?.enabled || DATA.preview || location.hash.startsWith('#collab/')) return false;
+  const t = today();
+  if ((F.from && t < F.from) || (F.to && t > F.to)) return false;
   try {
-    if (F.frequency === 'session' && sessionStorage.getItem('yd-flash')) return false;
-    const seen = Number(localStorage.getItem('yd-flash') || 0);
-    if (F.frequency === 'day' && Date.now() - seen < 864e5) return false;
-    if (F.frequency === 'week' && Date.now() - seen < 6048e5) return false;
+    if (cfg.frequency === 'session' && sessionStorage.getItem(`yd-flash-${d}`)) return false;
+    const seen = Number(localStorage.getItem(`yd-flash-${d}`) || 0);
+    if (cfg.frequency === 'day' && Date.now() - seen < 864e5) return false;
+    if (cfg.frequency === 'week' && Date.now() - seen < 6048e5) return false;
   } catch { /* storage blocked: show it */ }
   return true;
 }
 
-function markSeen() {
+function markSeen(d) {
   try {
-    sessionStorage.setItem('yd-flash', '1');
-    localStorage.setItem('yd-flash', String(Date.now()));
+    sessionStorage.setItem(`yd-flash-${d}`, '1');
+    localStorage.setItem(`yd-flash-${d}`, String(Date.now()));
   } catch { /* storage blocked */ }
 }
 
-const busy = () => ['contact-open', 'cx-open', 'menu-open', 'lightbox-open', 'is-locked', 'is-intro'].some((c) => root.classList.contains(c))
+const busy = () => ['contact-open', 'cx-open', 'menu-open', 'lightbox-open', 'is-locked', 'is-intro', 'fl-open', 'pop-open'].some((c) => root.classList.contains(c))
   || $('.yd-lb:not([hidden])') || $('.yd-howto:not([hidden])') || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
 
+/** Runs fn once nothing else is open (another pop-up, a menu, the photo viewer, typing). */
+function whenFree(fn, delayMs, tries = 10) {
+  let n = 0;
+  const attempt = () => {
+    if (busy()) {
+      if (n++ < tries) setTimeout(attempt, 3000);
+      return;
+    }
+    fn();
+  };
+  setTimeout(attempt, delayMs);
+}
+
+/** A progress clock for "moves on by itself": pauses while paused() or the tab is hidden. */
+function clock(seconds, onTick, onDone, paused) {
+  let elapsed = 0;
+  let last = performance.now();
+  let raf = 0;
+  let stopped = false;
+  const loop = (now) => {
+    if (stopped) return;
+    raf = requestAnimationFrame(loop);
+    if (!paused() && !document.hidden) elapsed += now - last;
+    last = now;
+    const p = elapsed / (seconds * 1000);
+    onTick(Math.min(1, p));
+    if (p >= 1) {
+      elapsed = 0;
+      onDone();
+    }
+  };
+  raf = requestAnimationFrame(loop);
+  return {
+    reset() { elapsed = 0; last = performance.now(); },
+    stop() { stopped = true; cancelAnimationFrame(raf); },
+  };
+}
+
+function openDetails(key) {
+  history.pushState({ cx: true }, '', `#collab/${key}`);
+  route();
+}
+
+/* ---- stories: full screen, one card after another */
+let fl = null;
+let card = null;
+let items = [];
+let idx = 0;
+let paused = false;
+let held = 0;
+let flOpen = false;
+let flClock = null;
+const S = () => F.stories;
+const storiesTimed = () => S().mode !== 'stay';
+
 function paintCard() {
-  const { b, p } = items[idx];
-  const go = p ? p.go : b.go;
+  const keep = focusKey(card, null);
+  const it = items[idx];
+  const { b, p } = it;
+  const go = goOf(it);
+  const [code, codeNote] = codeOf(it);
   const bg = (p && p.images[0]) || b.cover || (p ? null : b.logo);
+  const last = idx === items.length - 1;
   card.style.cssText = vars((p && p.colors) || b.colors);
-  card.innerHTML = `<div class="yd-fl__bg">${pic(bg, '(max-width: 520px) 100vw, 420px')}</div>
-    <div class="yd-fl__bars" aria-hidden="true">${items.map((_, i) => `<i style="--p:${i < idx ? 1 : 0}"></i>`).join('')}</div>
+  card.innerHTML = `<div class="yd-fl__bg">${pic(bg, '(max-width: 520px) 100vw, 440px')}</div>
+    <div class="yd-fl__bars" aria-hidden="true">${items.map((_, i) => `<i style="--p:${i < idx || (!storiesTimed() && i === idx) ? 1 : 0}"></i>`).join('')}</div>
     <div class="yd-fl__head"><span class="yd-fl__logo">${b.logo ? pic(b.logo, '48px') : initial(b.name)}</span>
       <span class="yd-fl__who"><b>${esc(b.name)}</b><small>${esc(b.label || 'Collaboration')}</small></span>
-      ${F.autoplay ? `<button class="yd-fl__icon" type="button" data-fl-pause aria-label="${paused ? 'Play' : 'Pause'}">${paused ? PLAY : PAUSE}</button>` : ''}
+      ${storiesTimed() ? `<button class="yd-fl__icon" type="button" data-fl-pause aria-label="${paused ? 'Play' : 'Pause'}">${paused ? PLAY : PAUSE}</button>` : ''}
       <button class="yd-fl__icon" type="button" data-fl-close aria-label="Close">${icon('close')}</button></div>
     <div class="yd-fl__zones"><button type="button" data-fl-zone="-1" tabindex="-1" aria-hidden="true"></button><button type="button" data-fl-zone="1" tabindex="-1" aria-hidden="true"></button></div>
     <div class="yd-fl__text">
-      <span class="yd-fl__kicker">${icon('sparkle')} ${p ? 'Featured pick' : 'Featured brand'}</span>
+      <span class="yd-fl__kicker">${icon('sparkle')} ${esc(kickerOf(it))}</span>
+      ${p ? '' : `<p class="yd-fl__with">${esc(phrase(b))}</p>`}
       <h2 class="yd-fl__name" id="yd-fl-title">${esc(p ? p.name : b.name)}</h2>
       ${p ? price(p, 'yd-fl__price') : ''}
       ${(p ? p.summary : b.tagline) ? `<p class="yd-fl__sum">${esc(p ? p.summary : b.tagline)}</p>` : ''}
-      ${(p ? p.code : b.code) ? `<span class="yd-fl__code">Code <b>${esc(p ? p.code : b.code)}</b>${(p ? p.codeNote : b.codeNote) ? ` · ${esc(p ? p.codeNote : b.codeNote)}` : ''}</span>` : ''}
+      ${code ? `<span class="yd-fl__code">Code <b>${esc(code)}</b>${codeNote ? ` · ${esc(codeNote)}` : ''}</span>` : ''}
     </div>
     <div class="yd-fl__foot">
       ${go ? `<a class="yd-fl__btn" href="${esc(go)}" target="_blank" rel="sponsored noopener" data-fl-visit>${icon('arrow-out')} ${p ? 'Buy now' : 'Visit'}</a>` : ''}
       <button class="yd-fl__btn yd-fl__btn--ghost" type="button" data-fl-details>Details</button>
-      <button class="yd-fl__btn yd-fl__btn--ghost" type="button" data-fl-skip>${idx < items.length - 1 ? 'Skip' : 'Done'} ${icon('arrow')}</button>
+      <button class="yd-fl__btn yd-fl__btn--ghost" type="button" data-fl-skip>${last ? 'Done' : storiesTimed() ? 'Skip' : 'Next'} ${icon(last ? 'check' : 'arrow')}</button>
     </div>
     <p class="yd-fl__count" aria-live="polite">${idx + 1} of ${items.length}: ${esc(p ? p.name : b.name)}</p>`;
-  elapsed = 0;
-  last = performance.now();
+  refocus(card, keep, card);
+  flClock?.reset();
 }
 
 function bar(progress) {
@@ -287,19 +396,9 @@ function bar(progress) {
   if (b) b.style.setProperty('--p', String(Math.min(1, progress)));
 }
 
-function tick(now) {
-  raf = requestAnimationFrame(tick);
-  if (!paused && !held && !document.hidden) elapsed += now - last;
-  last = now;
-  if (!F.autoplay) { bar(1); return; }
-  const progress = elapsed / (F.seconds * 1000);
-  bar(progress);
-  if (progress >= 1) step(1);
-}
-
 function step(dir) {
   const next = idx + dir;
-  if (next < 0) { elapsed = 0; return; }
+  if (next < 0) { flClock?.reset(); return; }
   if (next >= items.length) { closeFlash(); return; }
   idx = next;
   paintCard();
@@ -330,10 +429,9 @@ function buildFlash() {
     if (e.target.closest('[data-fl-skip]')) { step(1); return; }
     if (e.target.closest('[data-fl-visit]')) { setPaused(true); return; }
     if (e.target.closest('[data-fl-details]')) {
-      const { b, p } = items[idx];
+      const it = items[idx];
       closeFlash();
-      history.pushState({ cx: true }, '', `#collab/${b.slug}${p ? `/${p.slug}` : ''}`);
-      route();
+      openDetails(keyOf(it));
     }
   });
   // Tap left/right to go back/on; hold anywhere on the picture to pause.
@@ -357,40 +455,284 @@ function buildFlash() {
   });
 }
 
-function showFlash() {
-  items = flashItems();
+function showStories() {
+  items = itemsFor('stories');
   if (!items.length) return;
   if (!fl) buildFlash();
   idx = 0;
   paused = false;
-  paintCard();
   flOpen = true;
+  flClock?.stop();
+  flClock = storiesTimed() ? clock(S().seconds, bar, () => step(1), () => paused || held) : null;
+  paintCard();
   fl.hidden = false;
   root.classList.add('fl-open');
   requestAnimationFrame(() => { if (flOpen) fl.classList.add('is-open'); });
   card.focus({ preventScroll: true });
-  markSeen();
-  cancelAnimationFrame(raf);
-  last = performance.now();
-  raf = requestAnimationFrame(tick);
+  if (!forced('stories')) markSeen('stories');
 }
 
 function closeFlash() {
   if (!flOpen) return;
   flOpen = false;
-  cancelAnimationFrame(raf);
+  flClock?.stop();
+  flClock = null;
   fl.classList.remove('is-open');
   root.classList.remove('fl-open');
   setTimeout(() => { if (!flOpen) { fl.hidden = true; card.innerHTML = ''; } }, reduced ? 0 : 300);
 }
 
-if (F && flashDue()) {
-  let tries = 0;
-  const attempt = () => {
-    if (busy() && tries++ < 8) { setTimeout(attempt, 3000); return; }
-    if (!busy()) showFlash();
-  };
-  setTimeout(attempt, F.force ? 500 : Math.max(0, F.delay) * 1000);
+/* ---- pop-up card: one card in the middle of the page */
+let pop = null;
+let popCard = null;
+let popItems = [];
+let popIdx = 0;
+let popOpen = false;
+let popClock = null;
+let popHold = false;
+const popTimed = () => F.popup.mode !== 'stay';
+
+/**
+ * A card repaint replaces its buttons. Note which control had keyboard focus, so it can go back
+ * to the new twin (Esc, the arrows and Tab keep working); `fallback` when there is no twin.
+ */
+function focusKey(box, fallback, dotIndex = 0) {
+  const a = document.activeElement;
+  if (!a || a === box || !box.contains(a)) return null;
+  if (a.hasAttribute('data-pop-dot')) return `[data-pop-dot="${dotIndex}"]`;
+  if (a.hasAttribute('data-pop-step')) return `[data-pop-step="${a.getAttribute('data-pop-step')}"]`;
+  return ['[data-pop-close]', '[data-pop-copy]', '[data-pop-go]', '[data-pop-details]', '[data-tile-next]', '[data-tile-close]', '.yd-tile__main', '.yd-tile__go',
+    '[data-fl-pause]', '[data-fl-close]', '[data-fl-visit]', '[data-fl-details]', '[data-fl-skip]'].find((sel) => a.matches(sel)) || fallback;
+}
+const refocus = (box, key, fallbackEl) => { if (key) ($(key, box) || fallbackEl)?.focus({ preventScroll: true }); };
+
+function paintPop() {
+  const keep = focusKey(popCard, '#yd-pop-title', popIdx);
+  const it = popItems[popIdx];
+  const { b, p } = it;
+  const go = goOf(it);
+  const [code, codeNote] = codeOf(it);
+  const img = (p && p.images[0]) || b.cover || null;
+  const n = popItems.length;
+  popCard.style.cssText = vars((p && p.colors) || b.colors);
+  popCard.innerHTML = `${popTimed() ? '<i class="yd-pop__bar" aria-hidden="true"></i>' : ''}
+    <button class="yd-pop__x" type="button" data-pop-close aria-label="Close">${icon('close')}</button>
+    <div class="yd-pop__media">${img ? pic(img, '(max-width: 640px) 100vw, 380px') : ''}
+      ${!p || !img ? `<span class="yd-pop__logo">${b.logo ? pic(b.logo, '96px') : initial(b.name)}</span>` : ''}</div>
+    <div class="yd-pop__body">
+      <span class="yd-pop__kicker">${icon('sparkle')} ${esc(kickerOf(it))}</span>
+      <p class="yd-pop__with">${p ? esc(b.name) : esc(phrase(b))}</p>
+      <h2 class="yd-pop__name" id="yd-pop-title" tabindex="-1">${esc(p ? p.name : b.name)}</h2>
+      ${p ? price(p, 'yd-pop__price') : ''}
+      ${(p ? p.summary : b.tagline) ? `<p class="yd-pop__sum">${esc(p ? p.summary : b.tagline)}</p>` : ''}
+      ${code ? `<div class="yd-pop__code"><span>Code <b>${esc(code)}</b>${codeNote ? `<small>${esc(codeNote)}</small>` : ''}</span><button type="button" data-pop-copy="${esc(code)}">${icon('copy')} Copy</button></div>` : ''}
+      <div class="yd-pop__actions">
+        ${go ? `<a class="yd-pop__btn" href="${esc(go)}" target="_blank" rel="sponsored noopener" data-pop-go>${p ? 'Buy now' : 'Visit'} ${icon('arrow-out')}</a>` : ''}
+        <button class="yd-pop__btn yd-pop__btn--ghost" type="button" data-pop-details>Details</button>
+      </div>
+      ${n > 1 ? `<div class="yd-pop__nav">
+        <button type="button" data-pop-step="-1" aria-label="Previous">${icon('prev')}</button>
+        <span class="yd-pop__dots">${popItems.map((_, i) => `<button type="button" data-pop-dot="${i}" aria-label="${i + 1} of ${n}"${i === popIdx ? ' aria-current="true"' : ''}></button>`).join('')}</span>
+        <button type="button" data-pop-step="1" aria-label="Next">${icon('arrow')}</button></div>` : ''}
+    </div>`;
+  // The old buttons are gone: keep keyboard users where they were (Esc and the arrows keep working).
+  refocus(popCard, keep, $('#yd-pop-title', popCard));
+  popClock?.reset();
 }
 
-window.YD = Object.assign(window.YD || {}, { collabs: { open: (key) => { history.pushState({ cx: true }, '', `#collab/${key}`); route(); }, flash: showFlash } });
+function stepPop(dir, byClock = false) {
+  const next = popIdx + dir;
+  if (next >= popItems.length) {
+    if (byClock) { closePop(); return; }
+    popIdx = 0;
+  } else popIdx = next < 0 ? popItems.length - 1 : next;
+  paintPop();
+}
+
+function buildPop() {
+  pop = document.createElement('div');
+  pop.className = 'yd-pop';
+  pop.hidden = true;
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-modal', 'true');
+  pop.setAttribute('aria-labelledby', 'yd-pop-title');
+  pop.innerHTML = '<div class="yd-pop__card" tabindex="-1"></div>';
+  popCard = $('.yd-pop__card', pop);
+  document.body.appendChild(pop);
+  pop.addEventListener('click', (e) => {
+    if (e.target === pop || e.target.closest('[data-pop-close]')) { closePop(); return; }
+    const st = e.target.closest('[data-pop-step]');
+    if (st) { stepPop(Number(st.dataset.popStep)); return; }
+    const dot = e.target.closest('[data-pop-dot]');
+    if (dot) { popIdx = Number(dot.dataset.popDot); paintPop(); return; }
+    const c = e.target.closest('[data-pop-copy]');
+    if (c) { copy(c.dataset.popCopy); return; }
+    if (e.target.closest('[data-pop-go]')) { popHold = true; return; }
+    if (e.target.closest('[data-pop-details]')) {
+      const it = popItems[popIdx];
+      closePop();
+      openDetails(keyOf(it));
+    }
+  });
+  pop.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); closePop(); return; }
+    if (e.key === 'ArrowRight' && popItems.length > 1) { e.preventDefault(); stepPop(1); return; }
+    if (e.key === 'ArrowLeft' && popItems.length > 1) { e.preventDefault(); stepPop(-1); return; }
+    focusTrap(pop, e);
+  });
+  popCard.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') popCard.dataset.hover = '1'; });
+  popCard.addEventListener('pointerleave', () => { delete popCard.dataset.hover; });
+}
+
+function popBar(progress) {
+  const b = $('.yd-pop__bar', popCard);
+  if (b) b.style.setProperty('--p', String(progress));
+}
+
+function showPop() {
+  popItems = itemsFor('popup');
+  if (!popItems.length) return;
+  if (!pop) buildPop();
+  popIdx = 0;
+  popHold = false;
+  popOpen = true;
+  popClock?.stop();
+  popClock = popTimed() ? clock(F.popup.seconds, popBar, () => stepPop(1, true), () => popHold || !!popCard.dataset.hover) : null;
+  paintPop();
+  pop.hidden = false;
+  root.classList.add('pop-open');
+  requestAnimationFrame(() => { if (popOpen) pop.classList.add('is-open'); });
+  $('#yd-pop-title', popCard)?.focus({ preventScroll: true });
+  if (!forced('popup')) markSeen('popup');
+}
+
+function closePop() {
+  if (!popOpen) return;
+  popOpen = false;
+  popClock?.stop();
+  popClock = null;
+  pop.classList.remove('is-open');
+  root.classList.remove('pop-open');
+  setTimeout(() => { if (!popOpen) { pop.hidden = true; popCard.innerHTML = ''; } }, reduced ? 0 : 280);
+}
+
+/* ---- corner tile: a small partnership card while visitors browse */
+let tile = null;
+let tileItems = [];
+let tileIdx = 0;
+let tileClock = null;
+let tileBottom = 0;
+let tileDock = null;
+const tileTimed = () => F.tile.mode !== 'stay';
+
+/** On the right, the tile sits above the theme and chat buttons. */
+function placeTile() {
+  if (!tile || F.tile.side !== 'right') return;
+  const dock = $('[data-yd-dock]');
+  const top = dock && dock.getBoundingClientRect().height > 0 ? dock.getBoundingClientRect().top : innerHeight - 16;
+  tileBottom = Math.max(16, Math.round(innerHeight - top + 14));
+  tile.style.bottom = `${tileBottom}px`;
+}
+
+function paintTile() {
+  const keep = focusKey(tile, '.yd-tile__main');
+  const it = tileItems[tileIdx];
+  const { b, p } = it;
+  const go = goOf(it);
+  const [code, codeNote] = codeOf(it);
+  const thumb = p ? (p.images[0] || b.logo) : b.logo;
+  const line = p ? (p.sale ? `${p.sale} · was ${p.price}` : p.price) || p.summary : (code ? `Code ${code}${codeNote ? ` · ${codeNote}` : ''}` : b.tagline);
+  const name = p ? p.name : b.name;
+  tile.style.cssText = vars((p && p.colors) || b.colors) + (tileBottom ? `;bottom:${tileBottom}px` : '');
+  tile.innerHTML = `<a class="yd-tile__main" href="#collab/${esc(keyOf(it))}" data-yd-collab="${esc(keyOf(it))}">
+      <span class="yd-tile__thumb">${thumb ? pic(thumb, '64px') : initial(name)}</span>
+      <span class="yd-tile__text"><small>${p ? `${esc(b.name)} · ${esc(b.label || 'Collaboration')}` : esc(phrase(b))}</small><b>${esc(name)}</b>${line ? `<span>${esc(line)}</span>` : ''}</span>
+    </a>
+    <span class="yd-tile__side">
+      ${go ? `<a class="yd-tile__go" href="${esc(go)}" target="_blank" rel="sponsored noopener" aria-label="${p ? 'Buy' : 'Visit'} ${esc(name)}">${icon('arrow-out')}</a>` : ''}
+      ${tileItems.length > 1 ? `<button class="yd-tile__next" type="button" data-tile-next aria-label="Next (${tileIdx + 1} of ${tileItems.length})">${icon('arrow')}</button>` : ''}
+    </span>
+    <button class="yd-tile__x" type="button" data-tile-close aria-label="Close">${icon('close')}</button>
+    ${tileTimed() && tileItems.length > 1 ? '<i class="yd-tile__bar" aria-hidden="true"></i>' : ''}`;
+  refocus(tile, keep, null);
+  tileClock?.reset();
+}
+
+function showTile() {
+  tileItems = itemsFor('tile');
+  if (!tileItems.length || tile) return;
+  tileIdx = 0;
+  const el = document.createElement('aside');
+  tile = el;
+  el.className = `yd-tile yd-tile--${F.tile.side === 'right' ? 'right' : 'left'}`;
+  el.setAttribute('aria-label', 'Collaborations');
+  document.body.appendChild(el);
+  el.addEventListener('click', (e) => {
+    if (tile !== el) return;
+    if (e.target.closest('[data-tile-close]')) { closeTile(); return; }
+    if (e.target.closest('[data-tile-next]')) { tileIdx = (tileIdx + 1) % tileItems.length; paintTile(); }
+  });
+  // Hold still while the pointer or keyboard focus is on it (a repaint inside keeps focus there).
+  const hold = (on) => (e) => {
+    if (!on && e.type === 'focusout' && el.contains(e.relatedTarget)) return;
+    el.dataset.hold = on ? '1' : '';
+  };
+  el.addEventListener('pointerenter', hold(true));
+  el.addEventListener('pointerleave', hold(false));
+  el.addEventListener('focusin', hold(true));
+  el.addEventListener('focusout', hold(false));
+  if (tileTimed() && tileItems.length > 1) {
+    tileClock = clock(F.tile.seconds, (p) => $('.yd-tile__bar', el)?.style.setProperty('--p', String(p)),
+      () => { tileIdx = (tileIdx + 1) % tileItems.length; paintTile(); }, () => el.dataset.hold === '1' || busy());
+  }
+  placeTile();
+  paintTile();
+  addEventListener('resize', placeTile, { passive: true });
+  // The buttons can grow later (the install button, a chat bubble): stay above them.
+  const dock = $('[data-yd-dock]');
+  if (dock && F.tile.side === 'right' && 'ResizeObserver' in window) {
+    tileDock = new ResizeObserver(() => placeTile());
+    tileDock.observe(dock);
+  }
+  requestAnimationFrame(() => tile?.classList.add('is-on'));
+}
+
+function closeTile() {
+  if (!tile) return;
+  tileClock?.stop();
+  tileClock = null;
+  tileDock?.disconnect();
+  tileDock = null;
+  removeEventListener('resize', placeTile);
+  const t = tile;
+  tile = null;
+  t.classList.remove('is-on');
+  setTimeout(() => t.remove(), reduced ? 0 : 300);
+  // The tile shows until it is closed; "how often" counts from here.
+  if (!forced('tile')) markSeen('tile');
+}
+
+/* ---- keys reach an open pop-up even when focus has wandered out of it */
+document.addEventListener('keydown', (e) => {
+  const box = flOpen ? fl : popOpen ? pop : null;
+  if (!box || box.contains(document.activeElement) || e.defaultPrevented) return;
+  if (e.key === 'Tab') { e.preventDefault(); (flOpen ? card : $('#yd-pop-title', popCard))?.focus({ preventScroll: true }); return; }
+  if (!['Escape', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return;
+  e.preventDefault();
+  if (e.key === 'Escape') { if (flOpen) closeFlash(); else closePop(); return; }
+  const dir = e.key === 'ArrowRight' ? 1 : -1;
+  if (flOpen) step(dir);
+  else if (popItems.length > 1) stepPop(dir);
+});
+
+/* ---- when to show what */
+if (F) {
+  // Stories and the pop-up card never open together: the first one due wins this page.
+  const modal = ['stories', 'popup'].find((d) => F[d] && due(d) && itemsFor(d).length);
+  // Shown once the page is ready (after the set seconds; 0 = right away), waiting while the
+  // opening titles, a menu, the photo viewer or another pop-up is open.
+  if (modal) whenFree(modal === 'stories' ? showStories : showPop, forced(modal) ? 500 : F[modal].delay * 1000, 40);
+  if (F.tile && due('tile') && itemsFor('tile').length) whenFree(showTile, forced('tile') ? 500 : F.tile.delay * 1000, 40);
+}
+
+window.YD = Object.assign(window.YD || {}, { collabs: { open: openDetails, stories: showStories, popup: showPop, tile: showTile } });
