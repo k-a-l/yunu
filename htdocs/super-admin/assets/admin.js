@@ -472,14 +472,67 @@ function initDesign(root) {
   const wrap = frame.parentElement;
   const map = { c_bg: '--bg', c_surface: '--surface', c_ink: '--ink', c_muted: '--muted', c_accent: '--accent', c_accent2: '--accent-2' };
   const post = (msg) => frame.contentWindow?.postMessage({ type: 'yd-look', ...msg }, location.origin);
-  const pushDraft = debounce(async (reload) => {
+  const sendDraft = () => {
     const fd = new FormData(design);
     fd.delete('action');
+    return api('design.preview', Object.fromEntries(fd.entries()));
+  };
+  const pushDraft = debounce(async (reload) => {
     try {
-      await api('design.preview', Object.fromEntries(fd.entries()));
+      await sendDraft();
       if (reload) frame.contentWindow.location.reload();
     } catch (err) { console.warn(err); }
   }, 300);
+
+  // Show (and customise) another theme without leaving the page: the look being edited is kept
+  // as a draft first, and choices not saved yet (the picked default, the theme button, its
+  // themes, the animations) come along, so the preview always shows the theme in question.
+  let switching = false;
+  const switchTheme = async (edit, pick) => {
+    if (switching) return;
+    switching = true;
+    design.classList.add('is-switching');
+    try { await sendDraft(); } catch { /* the edits stay in the form below */ }
+    const fd = new FormData(design);
+    const q = new URLSearchParams({ p: 'design', edit, pick });
+    q.set('ms', fd.getAll('moodSwitcher').includes('1') ? '1' : '0');
+    if (fd.get('motion')) q.set('motion', String(fd.get('motion')));
+    q.set('offer', fd.getAll('offer[]').join(','));
+    const y = scrollY;
+    try {
+      const res = await fetch(`${location.pathname}?${q}`, { credentials: 'same-origin' });
+      if (!res.ok || apply(await res.text(), `${location.pathname}?p=design&edit=${encodeURIComponent(edit)}`, null) !== 'ok') throw new Error(String(res.status));
+      scrollTo(0, y);
+      const next = $('[data-design]');
+      // A picked default (or another unsaved choice) still needs "Save & publish".
+      if (next && (pick !== next.dataset.saved || design.dataset.dirtyGlobals === '1')) {
+        dirty.add(next);
+        next.dataset.dirtyGlobals = '1';
+      }
+    } catch {
+      leaving = true;
+      location.href = `${location.pathname}?${q}`;
+    }
+  };
+  const pickNote = (id) => {
+    const note = $('[data-pick-note]', design);
+    if (!note) return;
+    const label = $(`input[name="template"][value="${id}"]`, design)?.closest('.mood')?.querySelector('b')?.textContent.replace(/^\S+\s/, '') || id;
+    note.hidden = id === design.dataset.saved;
+    $('[data-pick-text]', note).innerHTML = note.hidden ? '' : `You picked <b>${escHtml(label)}</b> — press “Save &amp; publish” to make it the default.`;
+  };
+  // Tapping the card that is already picked also brings its preview back.
+  $$('.mood', design).forEach((card) => card.addEventListener('click', (e) => {
+    const r = $('input[name="template"]', card);
+    if (!r || e.target === r || !r.checked || r.value === design.dataset.edit) return;
+    switchTheme(r.value, r.value);
+  }));
+  $$('[data-edit-theme]', design).forEach((a) => a.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) return;
+    e.preventDefault();
+    const pick = $('input[name="template"]:checked', design)?.value || design.dataset.saved;
+    if (a.dataset.editTheme !== design.dataset.edit) switchTheme(a.dataset.editTheme, pick);
+  }));
 
   // The theme cards' little drawings follow the colours being edited, too.
   const thumbVar = { c_bg: '--tb', c_surface: '--ts', c_ink: '--ti', c_muted: '--tm', c_accent: '--ta', c_accent2: '--t2' };
@@ -498,8 +551,9 @@ function initDesign(root) {
   design.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('[data-spot-select]')) spotThumb(t);
-    if (t.name === 'moodSwitcher' && t.type === 'checkbox') { $('[data-offer]', design)?.classList.toggle('is-off', !t.checked); return; }
-    if (t.name === 'offer[]') return;
+    if (t.name === 'moodSwitcher' && t.type === 'checkbox') { design.dataset.dirtyGlobals = '1'; $('[data-offer]', design)?.classList.toggle('is-off', !t.checked); return; }
+    if (t.name === 'offer[]') { design.dataset.dirtyGlobals = '1'; return; }
+    if (t.name === 'motion') design.dataset.dirtyGlobals = '1';
     if (t.name === 'paletteId') {
       const p = JSON.parse(t.dataset.palette || '{}');
       Object.entries(map).forEach(([field, cssVar]) => {
@@ -511,6 +565,9 @@ function initDesign(root) {
     } else if (t.name === 'frame') { post({ frame: t.value }); pushDraft(false); }
     else if (t.name === 'template') {
       $$('.mood', design).forEach((m) => m.classList.toggle('is-on', m.contains(t)));
+      pickNote(t.value);
+      // The preview and the colours below follow the theme you pick.
+      if (t.value !== design.dataset.edit) switchTheme(t.value, t.value);
     } else if (!map[t.name] && t.name !== 'radius' && t.name !== 'moodSwitcher') { pushDraft(true); }
   });
   // Upload a photo straight into one of this theme's picture spots ("picture spots only").

@@ -3,6 +3,10 @@ defined('YD') || exit;
 $design = (array) ($settings['design'] ?? []);
 $default = (string) ($design['template'] ?? 'blossom');
 $edit = Theme::exists((string) ($_GET['edit'] ?? '')) ? (string) $_GET['edit'] : $default;
+// Picking another default theme switches this page to it before saving (admin.js); these carry
+// the choices not saved yet: the picked theme, the theme button, its themes and the animations.
+$picked = Theme::exists((string) ($_GET['pick'] ?? '')) ? (string) $_GET['pick'] : $default;
+$switcherOn = isset($_GET['ms']) ? $_GET['ms'] === '1' : !empty($design['moodSwitcher']);
 $look = Theme::look($site, $edit, is_array($_SESSION['design_draft'][$edit] ?? null) ? $_SESSION['design_draft'][$edit] : null);
 $colorNames = ['bg' => 'Background', 'surface' => 'Cards', 'ink' => 'Text', 'muted' => 'Soft text', 'accent' => 'Accent', 'accent2' => 'Accent 2'];
 $schedule = array_values(array_filter((array) ($design['schedule'] ?? []), 'is_array'));
@@ -17,7 +21,7 @@ $library = array_values(array_filter(Photos::all(), static fn ($r) => Photos::vi
 $thumbOf = static fn (?array $p): string => $p ? (string) strtok((string) ($p['srcset'] ?? ''), ' ') : '';
 $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((string) ini_get('post_max_size')));
 ?>
-<form method="post" class="design" data-design data-edit="<?= e($edit) ?>">
+<form method="post" class="design" data-design data-edit="<?= e($edit) ?>" data-saved="<?= e($default) ?>">
   <?= Auth::csrfField() ?>
   <input type="hidden" name="edit" value="<?= e($edit) ?>">
 
@@ -28,8 +32,8 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
       <p class="now-showing"><?= F::icon('eye') ?> Showing right now: <b><?= e(Theme::TEMPLATES[$showing]['emoji'] . ' ' . Theme::TEMPLATES[$showing]['label']) ?></b><?= $activeRule !== null ? ' — scheduled' . (($activeRule['label'] ?? '') !== '' ? ' (“' . e($activeRule['label']) . '”)' : '') . ' · <a href="#schedule">schedule</a>' : '' ?></p>
       <div class="moods">
 <?php foreach (Theme::catalogue() as $m): ?>
-        <label class="mood<?= $m['id'] === $default ? ' is-on' : '' ?><?= $m['id'] === $showing ? ' is-showing' : '' ?>">
-          <input type="radio" name="template" value="<?= e($m['id']) ?>"<?= $m['id'] === $default ? ' checked' : '' ?>>
+        <label class="mood<?= $m['id'] === $picked ? ' is-on' : '' ?><?= $m['id'] === $showing ? ' is-showing' : '' ?>">
+          <input type="radio" name="template" value="<?= e($m['id']) ?>"<?= $m['id'] === $picked ? ' checked' : '' ?>>
           <?= Admin::themeThumb($site, $m['id'], 'mood__thumb') ?>
           <span class="mood__flag mood__flag--default">Default</span>
 <?php if ($m['id'] === $showing && $activeRule !== null): ?>
@@ -40,15 +44,16 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
         </label>
 <?php endforeach; ?>
       </div>
+      <p class="note pick-note" data-pick-note<?= $picked === $default ? ' hidden' : '' ?>><?= F::icon('eye') ?> <span data-pick-text><?= $picked === $default ? '' : 'You picked <b>' . e(Theme::TEMPLATES[$picked]['label']) . '</b> — press “Save &amp; publish” to make it the default.' ?></span></p>
       <div class="grid2">
-        <?= F::toggle('moodSwitcher', 'Show the theme button', !empty($design['moodSwitcher']), 'A little palette button in the corner lets visitors try other themes. Turn it off to show only your theme.') ?>
-        <?= F::select('motion', 'Animations', ['full' => 'Full & playful', 'calm' => 'Calm (fewer effects)', 'off' => 'Off'], $look['motion']) ?>
+        <?= F::toggle('moodSwitcher', 'Show the theme button', $switcherOn, 'A little palette button in the corner lets visitors try other themes. Turn it off to show only your theme.') ?>
+        <?= F::select('motion', 'Animations', ['full' => 'Full & playful', 'calm' => 'Calm (fewer effects)', 'off' => 'Off'], in_array($_GET['motion'] ?? '', ['full', 'calm', 'off'], true) ? (string) $_GET['motion'] : $look['motion']) ?>
       </div>
-      <fieldset class="offer<?= empty($design['moodSwitcher']) ? ' is-off' : '' ?>" data-offer>
+      <fieldset class="offer<?= $switcherOn ? '' : ' is-off' ?>" data-offer>
         <legend>Themes in the button</legend>
         <input type="hidden" name="offer_sent" value="1">
         <div class="offer__list">
-<?php $offered = Theme::offered($design); foreach (Theme::catalogue() as $m): ?>
+<?php $offered = isset($_GET['offer']) ? array_values(array_intersect(explode(',', (string) $_GET['offer']), array_keys(Theme::TEMPLATES))) : Theme::offered($design); foreach (Theme::catalogue() as $m): ?>
           <label class="chk"><input type="checkbox" name="offer[]" value="<?= e($m['id']) ?>"<?= in_array($m['id'], $offered, true) ? ' checked' : '' ?>> <span><?= e($m['emoji'] . ' ' . $m['label']) ?></span></label>
 <?php endforeach; ?>
         </div>
@@ -60,7 +65,7 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
       <h2>Customise a theme</h2>
       <nav class="tabs" aria-label="Theme to customise">
 <?php foreach (Theme::TEMPLATES as $id => $t): ?>
-        <a href="?p=design&amp;edit=<?= e($id) ?>"<?= $id === $edit ? ' aria-current="page"' : '' ?>><?= e($t['emoji'] . ' ' . $t['label']) ?></a>
+        <a href="?p=design&amp;edit=<?= e($id) ?>" data-edit-theme="<?= e($id) ?>"<?= $id === $edit ? ' aria-current="page"' : '' ?>><?= e($t['emoji'] . ' ' . $t['label']) ?></a>
 <?php endforeach; ?>
       </nav>
 
@@ -132,7 +137,7 @@ $maxBytes = min(ini_bytes((string) ini_get('upload_max_filesize')), ini_bytes((s
 
   <aside class="design__preview">
     <div class="preview__bar">
-      <span><?= F::icon('eye') ?> Live preview — <?= e(Theme::TEMPLATES[$edit]['label']) ?></span>
+      <span><?= F::icon('eye') ?> Live preview — <?= e(Theme::TEMPLATES[$edit]['label']) ?><?= $edit === $default ? ' <small class="pill pill--ok">default</small>' : '' ?></span>
       <span class="seg" role="group" aria-label="Preview size"><button type="button" data-size="desktop" aria-pressed="true">Laptop</button><button type="button" data-size="phone" aria-pressed="false">Phone</button></span>
     </div>
     <div class="preview__frame"><iframe title="Live preview" src="/?preview=1&amp;tpl=<?= e($edit) ?>" data-preview loading="lazy"></iframe></div>
